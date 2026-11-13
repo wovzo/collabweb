@@ -65,8 +65,8 @@
     "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794546785555,
-    "expiresAt": 1794548585555,
+    "createdAt": 1794547996115,
+    "expiresAt": 1794549796115,
     "verifiedAt": null,
     "platformAccountId": "IG_style_with_fit"
   },
@@ -107,8 +107,8 @@
     "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794546785555,
-    "expiresAt": 1794548585555,
+    "createdAt": 1794547996115,
+    "expiresAt": 1794549796115,
     "verifiedAt": null,
     "platformAccountId": "IG_style_with_fit"
   },
