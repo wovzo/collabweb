@@ -1,18 +1,17 @@
 {
   "instagram:asraftalk": {
-    "id": "ea381788-32dd-406a-8cc4-144d28bdeaed",
+    "id": "cfbf536f-e398-462c-b3a5-66f65eee0bed",
     "accountType": "creator",
     "platform": "instagram",
     "handle": "asraftalk",
     "code": "WOVZO-VERIFY-564BMM",
-    "status": "verified",
+    "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794546305948,
-    "expiresAt": 1794548105948,
-    "verifiedAt": 1794546309321,
-    "platformAccountId": "IG_asraftalk",
-    "verifiedHandle": "asraftalk"
+    "createdAt": 1794549131655,
+    "expiresAt": 1794550931655,
+    "verifiedAt": null,
+    "platformAccountId": null
   },
   "asraf-verified-chall-564bmm": {
     "id": "asraf-verified-chall-564bmm",
@@ -65,8 +64,8 @@
     "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794547996115,
-    "expiresAt": 1794549796115,
+    "createdAt": 1794549561574,
+    "expiresAt": 1794551361574,
     "verifiedAt": null,
     "platformAccountId": "IG_style_with_fit"
   },
@@ -107,8 +106,8 @@
     "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794547996115,
-    "expiresAt": 1794549796115,
+    "createdAt": 1794549561574,
+    "expiresAt": 1794551361574,
     "verifiedAt": null,
     "platformAccountId": "IG_style_with_fit"
   },
@@ -227,5 +226,19 @@
     "verifiedAt": 1794546309321,
     "platformAccountId": "IG_asraftalk",
     "verifiedHandle": "asraftalk"
+  },
+  "cfbf536f-e398-462c-b3a5-66f65eee0bed": {
+    "id": "cfbf536f-e398-462c-b3a5-66f65eee0bed",
+    "accountType": "creator",
+    "platform": "instagram",
+    "handle": "asraftalk",
+    "code": "WOVZO-VERIFY-564BMM",
+    "status": "pending",
+    "attempts": 0,
+    "maxAttempts": 15,
+    "createdAt": 1794549131655,
+    "expiresAt": 1794550931655,
+    "verifiedAt": null,
+    "platformAccountId": null
   }
 }

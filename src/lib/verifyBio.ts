@@ -264,6 +264,7 @@ export async function checkChallengeStatus(
   const urls = [
     `http://${host}:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
     `http://192.168.2.69:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
+    `https://wovzo.com/collab/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
     `https://collab.wovzo.com/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
   ];
 
@@ -358,8 +359,8 @@ export async function verifySocialBioOnline(
 export function getMetaOAuthStartUrl(challengeId: string, handle: string, accountType: string = 'creator'): string {
   const cleanHandle = handle.trim().replace(/^@+/, '').toLowerCase();
   const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
-  if (host === 'collab.wovzo.com') {
-    return `https://collab.wovzo.com/verify_bio.php?action=auth_instagram_start&challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
+  if (host.includes('wovzo.com')) {
+    return `https://wovzo.com/collab/verify_bio.php?action=auth_instagram_start&challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
   }
   return `http://${host}:3001/auth/instagram/start?challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
 }
@@ -370,8 +371,8 @@ export function getMetaOAuthStartUrl(challengeId: string, handle: string, accoun
 export function getYouTubeOAuthStartUrl(challengeId: string, handle: string, accountType: string = 'creator'): string {
   const cleanHandle = handle.trim().replace(/^@+/, '').toLowerCase();
   const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
-  if (host === 'collab.wovzo.com') {
-    return `https://collab.wovzo.com/verify_bio.php?action=auth_youtube_start&challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
+  if (host.includes('wovzo.com')) {
+    return `https://wovzo.com/collab/verify_bio.php?action=auth_youtube_start&challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
   }
   return `http://${host}:3001/auth/youtube/start?challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
 }

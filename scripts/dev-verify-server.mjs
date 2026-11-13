@@ -482,8 +482,10 @@ const server = http.createServer(async (req, res) => {
 
     const metaClientId = process.env.META_CLIENT_ID || '1296115605830309';
     // Whitelisted official HTTPS callback URL on Meta App:
-    const metaRedirectUri = 'https://collab.wovzo.com/auth/instagram/callback';
-    const metaAuthUrl = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&scope=public_profile&response_type=code&state=${stateStr}`;
+    const metaRedirectUri = process.env.META_REDIRECT_URI || 'https://wovzo.com/collab/auth/instagram/callback';
+    const configId = process.env.META_CONFIG_ID || '';
+    const configParam = configId ? `&config_id=${encodeURIComponent(configId)}` : `&scope=public_profile,instagram_basic,pages_show_list`;
+    const metaAuthUrl = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}${configParam}&response_type=code&state=${stateStr}`;
 
     // Direct Official Meta Password Authentication (Method 2: Zero Fraud / Real Login)
     if (!isYouTube) {

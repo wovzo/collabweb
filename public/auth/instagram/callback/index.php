@@ -3,7 +3,7 @@ header('Content-Type: text/html; charset=utf-8');
 
 define('META_CLIENT_ID', '1296115605830309');
 define('META_CLIENT_SECRET', '05b5e0878c5e972fbaa8f44a7263ef46');
-define('META_REDIRECT_URI', 'https://collab.wovzo.com/auth/instagram/callback');
+define('META_REDIRECT_URI', 'https://wovzo.com/collab/auth/instagram/callback');
 
 $code = $_GET['code'] ?? '';
 $stateStr = $_GET['state'] ?? '';
