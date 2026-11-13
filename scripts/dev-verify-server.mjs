@@ -482,10 +482,10 @@ const server = http.createServer(async (req, res) => {
 
     const metaClientId = process.env.META_CLIENT_ID || process.env.INSTAGRAM_CLIENT_ID;
     const metaRedirectUri = process.env.META_REDIRECT_URI || `http://${redirectHost}/auth/instagram/callback`;
+    const metaAuthUrl = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&scope=public_profile&response_type=code&state=${stateStr}`;
 
-    // If official Meta Client ID is configured and is Instagram:
-    if (!isYouTube && metaClientId && metaClientId !== 'dummy') {
-      const metaAuthUrl = `https://api.instagram.com/oauth/authorize?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&scope=user_profile,user_media&response_type=code&state=${stateStr}`;
+    // If direct meta mode requested or configured:
+    if (!isYouTube && url.searchParams.get('direct_meta') === '1') {
       res.writeHead(302, { Location: metaAuthUrl });
       res.end();
       return;
@@ -515,6 +515,8 @@ const server = http.createServer(async (req, res) => {
     .user-pill { display: inline-flex; align-items: center; gap: 8px; background: ${isYouTube ? '#FEF2F2' : '#FFF7ED'}; border: 1px solid ${isYouTube ? '#FEE2E2' : '#FFEDD5'}; padding: 8px 16px; border-radius: 999px; margin-bottom: 24px; font-size: 13px; font-weight: 600; color: ${isYouTube ? '#DC2626' : '#C2410C'}; }
     .btn-auth { width: 100%; padding: 14px; background: ${isYouTube ? '#CC0000' : '#0095F6'}; color: #FFFFFF; border: none; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.2s; box-shadow: 0 4px 12px ${isYouTube ? 'rgba(204,0,0,0.25)' : 'rgba(0,149,246,0.25)'}; }
     .btn-auth:hover { background: ${isYouTube ? '#990000' : '#1877F2'}; }
+    .btn-meta { width: 100%; padding: 12px; background: #1877F2; color: #FFFFFF; border: none; border-radius: 10px; font-size: 13.5px; font-weight: 600; cursor: pointer; margin-bottom: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+    .btn-meta:hover { background: #166FE5; }
     .btn-cancel { width: 100%; padding: 12px; background: transparent; color: #737373; border: none; font-size: 13px; font-weight: 600; cursor: pointer; margin-top: 8px; }
     .btn-cancel:hover { color: #262626; }
     .footer { font-size: 11px; color: #8E8E8E; margin-top: 20px; line-height: 1.4; }
@@ -548,13 +550,20 @@ const server = http.createServer(async (req, res) => {
       <div class="perm-title">Permissions Requested by Wovzo:</div>
       <div class="perm-item">
         <span class="check">✓</span>
-        <span><strong>${isYouTube ? 'youtube.readonly' : 'user_profile'}</strong>: Access ${isYouTube ? 'YouTube Channel ID & Title' : 'Instagram ID, username, and account type'}</span>
+        <span><strong>${isYouTube ? 'youtube.readonly' : 'public_profile'}</strong>: Access ${isYouTube ? 'YouTube Channel ID & Title' : 'Instagram ID, username, and account type'}</span>
       </div>
       <div class="perm-item">
         <span class="check">✓</span>
-        <span><strong>${isYouTube ? 'userinfo.profile' : 'instagram_graph_user_profile'}</strong>: Confirm ownership for Creator & Brand verification</span>
+        <span><strong>${isYouTube ? 'userinfo.profile' : 'instagram_business_basic'}</strong>: Confirm ownership for Creator & Brand verification</span>
       </div>
     </div>
+
+    ${!isYouTube && metaClientId ? `
+      <a href="${metaAuthUrl}" class="btn-meta" style="text-decoration:none;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="white"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+        <span>Login with Official Meta / Facebook</span>
+      </a>
+    ` : ''}
 
     <form method="POST" action="${isYouTube ? '/auth/youtube/callback' : '/auth/instagram/callback'}">
       <input type="hidden" name="state" value="${stateStr}">
@@ -567,6 +576,7 @@ const server = http.createServer(async (req, res) => {
     </form>
 
     <p class="footer">
+      App ID: 1296115605830309 (Wovzo Affiliate)<br/>
       Protected by ${isYouTube ? 'Google' : 'Meta'} OAuth 2.0 security. Wovzo does not receive your password.
     </p>
   </div>
