@@ -6,12 +6,13 @@
     "handle": "asraftalk",
     "code": "WOVZO-VERIFY-564BMM",
     "status": "verified",
-    "attempts": 1,
+    "attempts": 9,
     "maxAttempts": 15,
     "createdAt": 1794381121427,
     "expiresAt": 1794382921427,
-    "verifiedAt": 1794381124194,
-    "platformAccountId": "IG_asraftalk"
+    "verifiedAt": 1794382580631,
+    "platformAccountId": "IG_asraftalk",
+    "verifiedHandle": "asraftalk"
   },
   "asraf-verified-chall-564bmm": {
     "id": "asraf-verified-chall-564bmm",
@@ -64,8 +65,8 @@
     "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794381740112,
-    "expiresAt": 1794383540112,
+    "createdAt": 1794544747659,
+    "expiresAt": 1794546547659,
     "verifiedAt": null,
     "platformAccountId": "IG_style_with_fit"
   },
@@ -106,8 +107,8 @@
     "status": "pending",
     "attempts": 0,
     "maxAttempts": 15,
-    "createdAt": 1794381740112,
-    "expiresAt": 1794383540112,
+    "createdAt": 1794544747659,
+    "expiresAt": 1794546547659,
     "verifiedAt": null,
     "platformAccountId": "IG_style_with_fit"
   },
@@ -118,12 +119,13 @@
     "handle": "asraftalk",
     "code": "WOVZO-VERIFY-564BMM",
     "status": "verified",
-    "attempts": 1,
+    "attempts": 9,
     "maxAttempts": 15,
     "createdAt": 1794381121427,
     "expiresAt": 1794382921427,
-    "verifiedAt": 1794381124194,
-    "platformAccountId": "IG_asraftalk"
+    "verifiedAt": 1794382580631,
+    "platformAccountId": "IG_asraftalk",
+    "verifiedHandle": "asraftalk"
   },
   "instagram:inemaynammadhan": {
     "id": "92530450-9f31-4f6d-891b-6090aaa2552f",
@@ -196,5 +198,19 @@
     "verifiedAt": 1794381696569,
     "platformAccountId": "IG_different_user",
     "verifiedHandle": "different_user"
+  },
+  "cd1feb1e-53a7-48c8-9272-cc29a7361ccc": {
+    "id": "cd1feb1e-53a7-48c8-9272-cc29a7361ccc",
+    "accountType": "creator",
+    "platform": "instagram",
+    "handle": "style_with_fit",
+    "code": "WOVZO-VERIFY-Q4A7WW",
+    "status": "pending",
+    "attempts": 6,
+    "maxAttempts": 15,
+    "createdAt": 1794543258423,
+    "expiresAt": 1794545058423,
+    "verifiedAt": null,
+    "platformAccountId": null
   }
 }
