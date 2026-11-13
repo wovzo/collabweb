@@ -252,6 +252,39 @@ export async function verifySocialOwnership(
 }
 
 /**
+ * Check if active challenge is already verified via OAuth or server
+ */
+export async function checkChallengeStatus(
+  challengeId: string,
+  platform: 'instagram' | 'youtube',
+  handle: string
+): Promise<{ found: boolean; verified: boolean; platformAccountId?: string; message?: string }> {
+  const cleanHandle = handle.trim().replace(/^@+/, '').toLowerCase();
+  const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
+  const urls = [
+    `http://${host}:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
+    `http://192.168.2.69:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
+    `https://collab.wovzo.com/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
+  ];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          found: Boolean(data.found),
+          verified: Boolean(data.verified || data.status === 'verified'),
+          platformAccountId: data.platform_account_id,
+          message: data.message
+        };
+      }
+    } catch (_) {}
+  }
+  return { found: false, verified: false };
+}
+
+/**
  * Step 3: Mandatory server-side challenge verification before registration
  */
 export async function validateRegistrationChallenge(
@@ -325,5 +358,20 @@ export async function verifySocialBioOnline(
 export function getMetaOAuthStartUrl(challengeId: string, handle: string, accountType: string = 'creator'): string {
   const cleanHandle = handle.trim().replace(/^@+/, '').toLowerCase();
   const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
+  if (host === 'collab.wovzo.com') {
+    return `https://collab.wovzo.com/verify_bio.php?action=auth_instagram_start&challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
+  }
   return `http://${host}:3001/auth/instagram/start?challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
+}
+
+/**
+ * Generate official Google / YouTube OAuth start URL for YouTube verification
+ */
+export function getYouTubeOAuthStartUrl(challengeId: string, handle: string, accountType: string = 'creator'): string {
+  const cleanHandle = handle.trim().replace(/^@+/, '').toLowerCase();
+  const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
+  if (host === 'collab.wovzo.com') {
+    return `https://collab.wovzo.com/verify_bio.php?action=auth_youtube_start&challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
+  }
+  return `http://${host}:3001/auth/youtube/start?challenge_id=${encodeURIComponent(challengeId)}&handle=${encodeURIComponent(cleanHandle)}&account_type=${encodeURIComponent(accountType)}`;
 }

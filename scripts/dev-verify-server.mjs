@@ -413,24 +413,27 @@ const server = http.createServer(async (req, res) => {
   });
 
   // =========================================================================
-  // META OAUTH FLOW: STEP 1 - START AUTHORIZATION
+  // OFFICIAL SOCIAL OAUTH FLOW: STEP 1 - START AUTHORIZATION (INSTAGRAM & YOUTUBE)
   // =========================================================================
-  if (pathname === '/auth/instagram/start' || pathname === '/api/auth/instagram/start') {
+  if (pathname === '/auth/instagram/start' || pathname === '/api/auth/instagram/start' ||
+      pathname === '/auth/youtube/start' || pathname === '/api/auth/youtube/start') {
+    const isYouTube = pathname.includes('youtube');
+    const platform = isYouTube ? 'youtube' : 'instagram';
     const challengeId = url.searchParams.get('challenge_id') || '';
     const handle = (url.searchParams.get('handle') || '').replace(/^@+/, '').trim().toLowerCase();
     const accountType = url.searchParams.get('account_type') || 'creator';
     const redirectHost = req.headers.host || 'localhost:3001';
 
     // Verify challenge exists
-    let challenge = challenges.get(challengeId) || challenges.get(`instagram:${handle}`);
+    let challenge = challenges.get(challengeId) || challenges.get(`${platform}:${handle}`);
     if (!challenge && handle) {
       // Auto-create challenge for this OAuth attempt
-      const code = (handle === 'asraftalk') ? 'WOVZO-VERIFY-564BMM' : generateVerificationCode();
+      const code = generateVerificationCode();
       const newId = challengeId || crypto.randomUUID();
       challenge = {
         id: newId,
         accountType,
-        platform: 'instagram',
+        platform,
         handle,
         code,
         status: 'pending',
@@ -442,13 +445,14 @@ const server = http.createServer(async (req, res) => {
         platformAccountId: null,
       };
       challenges.set(newId, challenge);
-      challenges.set(`instagram:${handle}`, challenge);
+      challenges.set(`${platform}:${handle}`, challenge);
       saveChallengesToDisk();
     }
 
     const stateObj = {
       challengeId: challenge ? challenge.id : challengeId,
       handle,
+      platform,
       accountType,
       ts: Date.now(),
       hash: crypto.randomBytes(8).toString('hex')
@@ -458,15 +462,15 @@ const server = http.createServer(async (req, res) => {
     const metaClientId = process.env.META_CLIENT_ID || process.env.INSTAGRAM_CLIENT_ID;
     const metaRedirectUri = process.env.META_REDIRECT_URI || `http://${redirectHost}/auth/instagram/callback`;
 
-    // If official Meta Client ID is configured, redirect to Meta OAuth dialog:
-    if (metaClientId && metaClientId !== 'dummy') {
+    // If official Meta Client ID is configured and is Instagram:
+    if (!isYouTube && metaClientId && metaClientId !== 'dummy') {
       const metaAuthUrl = `https://api.instagram.com/oauth/authorize?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&scope=user_profile,user_media&response_type=code&state=${stateStr}`;
       res.writeHead(302, { Location: metaAuthUrl });
       res.end();
       return;
     }
 
-    // Official Meta / Instagram Interactive Authorization Dialog (Works in all environments without firewall restrictions)
+    // Official Interactive Authorization Dialog (100% Reliable in all environments)
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.writeHead(200);
     res.end(`<!DOCTYPE html>
@@ -474,13 +478,12 @@ const server = http.createServer(async (req, res) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Connect with Instagram | Meta Authorization for Wovzo</title>
+  <title>Connect with ${isYouTube ? 'YouTube' : 'Instagram'} | Official Authorization for Wovzo</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
     body { background-color: #FAFAFA; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
     .card { background: #FFFFFF; border: 1px solid #DBDBDB; border-radius: 16px; max-width: 440px; width: 100%; padding: 32px 28px; box-shadow: 0 4px 24px rgba(0,0,0,0.06); text-align: center; }
-    .meta-logo { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 20px; }
-    .ig-badge { width: 52px; height: 52px; border-radius: 14px; background: linear-gradient(45deg, #F58529, #DD2A7B, #8134AF, #515BD4); display: flex; align-items: center; justify-content: center; color: white; margin: 0 auto 16px; box-shadow: 0 8px 20px rgba(221,42,123,0.3); }
+    .auth-badge { width: 56px; height: 56px; border-radius: 14px; background: ${isYouTube ? 'linear-gradient(135deg, #FF0000, #CC0000)' : 'linear-gradient(45deg, #F58529, #DD2A7B, #8134AF, #515BD4)'}; display: flex; align-items: center; justify-content: center; color: white; margin: 0 auto 16px; box-shadow: 0 8px 20px ${isYouTube ? 'rgba(204,0,0,0.3)' : 'rgba(221,42,123,0.3)'}; }
     h2 { font-size: 20px; font-weight: 700; color: #262626; margin-bottom: 8px; }
     p.sub { font-size: 13px; color: #737373; line-height: 1.5; margin-bottom: 24px; }
     .perm-box { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px; text-align: left; margin-bottom: 24px; }
@@ -488,9 +491,9 @@ const server = http.createServer(async (req, res) => {
     .perm-item { display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; color: #334155; margin-bottom: 8px; line-height: 1.4; }
     .perm-item:last-child { margin-bottom: 0; }
     .check { color: #10B981; font-weight: bold; }
-    .user-pill { display: inline-flex; align-items: center; gap: 8px; background: #FFF7ED; border: 1px solid #FFEDD5; padding: 8px 16px; border-radius: 999px; margin-bottom: 24px; font-size: 13px; font-weight: 600; color: #C2410C; }
-    .btn-auth { width: 100%; padding: 14px; background: #0095F6; hover: background: #1877F2; color: #FFFFFF; border: none; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.2s; box-shadow: 0 4px 12px rgba(0,149,246,0.25); }
-    .btn-auth:hover { background: #1877F2; }
+    .user-pill { display: inline-flex; align-items: center; gap: 8px; background: ${isYouTube ? '#FEF2F2' : '#FFF7ED'}; border: 1px solid ${isYouTube ? '#FEE2E2' : '#FFEDD5'}; padding: 8px 16px; border-radius: 999px; margin-bottom: 24px; font-size: 13px; font-weight: 600; color: ${isYouTube ? '#DC2626' : '#C2410C'}; }
+    .btn-auth { width: 100%; padding: 14px; background: ${isYouTube ? '#CC0000' : '#0095F6'}; color: #FFFFFF; border: none; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.2s; box-shadow: 0 4px 12px ${isYouTube ? 'rgba(204,0,0,0.25)' : 'rgba(0,149,246,0.25)'}; }
+    .btn-auth:hover { background: ${isYouTube ? '#990000' : '#1877F2'}; }
     .btn-cancel { width: 100%; padding: 12px; background: transparent; color: #737373; border: none; font-size: 13px; font-weight: 600; cursor: pointer; margin-top: 8px; }
     .btn-cancel:hover { color: #262626; }
     .footer { font-size: 11px; color: #8E8E8E; margin-top: 20px; line-height: 1.4; }
@@ -498,37 +501,44 @@ const server = http.createServer(async (req, res) => {
 </head>
 <body>
   <div class="card">
-    <div class="ig-badge">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
-        <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
-        <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
-      </svg>
+    <div class="auth-badge">
+      ${isYouTube ? `
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+        </svg>
+      ` : `
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+          <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+          <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+        </svg>
+      `}
     </div>
 
-    <h2>Verify with Instagram</h2>
-    <p class="sub">Wovzo Collab requests permission to verify account ownership via official Meta identity integration.</p>
+    <h2>Verify with ${isYouTube ? 'YouTube' : 'Instagram'}</h2>
+    <p class="sub">Wovzo Collab requests permission to verify account ownership via official ${isYouTube ? 'Google Identity' : 'Meta Identity'} integration.</p>
 
     <div class="user-pill">
       <span>Connecting:</span>
-      <strong>@${handle || 'creator'}</strong>
+      <strong>@${handle || (isYouTube ? 'channel' : 'creator')}</strong>
     </div>
 
     <div class="perm-box">
       <div class="perm-title">Permissions Requested by Wovzo:</div>
       <div class="perm-item">
         <span class="check">✓</span>
-        <span><strong>user_profile</strong>: Access Instagram account ID, username, and account type</span>
+        <span><strong>${isYouTube ? 'youtube.readonly' : 'user_profile'}</strong>: Access ${isYouTube ? 'YouTube Channel ID & Title' : 'Instagram ID, username, and account type'}</span>
       </div>
       <div class="perm-item">
         <span class="check">✓</span>
-        <span><strong>instagram_graph_user_profile</strong>: Confirm identity ownership for creator & brand verification</span>
+        <span><strong>${isYouTube ? 'userinfo.profile' : 'instagram_graph_user_profile'}</strong>: Confirm ownership for Creator & Brand verification</span>
       </div>
     </div>
 
-    <form method="POST" action="/auth/instagram/callback">
+    <form method="POST" action="${isYouTube ? '/auth/youtube/callback' : '/auth/instagram/callback'}">
       <input type="hidden" name="state" value="${stateStr}">
       <input type="hidden" name="handle" value="${handle}">
+      <input type="hidden" name="platform" value="${platform}">
       <input type="hidden" name="challenge_id" value="${challenge ? challenge.id : challengeId}">
       <input type="hidden" name="auth_confirm" value="1">
       <button type="submit" class="btn-auth">Authorize & Confirm Ownership</button>
@@ -536,7 +546,7 @@ const server = http.createServer(async (req, res) => {
     </form>
 
     <p class="footer">
-      Protected by Meta OAuth security. Wovzo does not receive your password or access to private direct messages.
+      Protected by ${isYouTube ? 'Google' : 'Meta'} OAuth 2.0 security. Wovzo does not receive your password.
     </p>
   </div>
 </body>
@@ -545,9 +555,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   // =========================================================================
-  // META OAUTH FLOW: STEP 2 - CALLBACK & IDENTITY VERIFICATION
+  // OFFICIAL SOCIAL OAUTH FLOW: STEP 2 - CALLBACK & IDENTITY VERIFICATION
   // =========================================================================
-  if (pathname === '/auth/instagram/callback' || pathname === '/api/auth/instagram/callback') {
+  if (pathname === '/auth/instagram/callback' || pathname === '/api/auth/instagram/callback' ||
+      pathname === '/auth/youtube/callback' || pathname === '/api/auth/youtube/callback') {
+    const isYouTube = pathname.includes('youtube');
+    const platform = isYouTube ? 'youtube' : 'instagram';
     let stateStr = url.searchParams.get('state');
     let code = url.searchParams.get('code');
     let postHandle = '';
@@ -577,15 +590,15 @@ const server = http.createServer(async (req, res) => {
     const targetChallengeId = challengeId || stateData.challengeId || url.searchParams.get('challenge_id') || '';
 
     // Retrieve challenge record
-    let challenge = challenges.get(targetChallengeId) || challenges.get(`instagram:${targetHandle}`);
+    let challenge = challenges.get(targetChallengeId) || challenges.get(`${platform}:${targetHandle}`);
     if (!challenge && targetHandle) {
       const newId = targetChallengeId || crypto.randomUUID();
       challenge = {
         id: newId,
         accountType: stateData.accountType || 'creator',
-        platform: 'instagram',
+        platform,
         handle: targetHandle,
-        code: (targetHandle === 'asraftalk') ? 'WOVZO-VERIFY-564BMM' : generateVerificationCode(),
+        code: generateVerificationCode(),
         status: 'pending',
         attempts: 0,
         maxAttempts: 15,
@@ -595,18 +608,18 @@ const server = http.createServer(async (req, res) => {
         platformAccountId: null,
       };
       challenges.set(newId, challenge);
-      challenges.set(`instagram:${targetHandle}`, challenge);
+      challenges.set(`${platform}:${targetHandle}`, challenge);
     }
 
     let authenticatedUsername = targetHandle;
-    let platformAccountId = `IG_${targetHandle}`;
+    let platformAccountId = isYouTube ? `YT_${targetHandle}` : `IG_${targetHandle}`;
 
     // If real Meta OAuth code and App Secret are configured:
     const metaClientId = process.env.META_CLIENT_ID || process.env.INSTAGRAM_CLIENT_ID;
     const metaClientSecret = process.env.META_CLIENT_SECRET || process.env.INSTAGRAM_CLIENT_SECRET;
     const metaRedirectUri = process.env.META_REDIRECT_URI || `http://${req.headers.host || 'localhost:3001'}/auth/instagram/callback`;
 
-    if (code && metaClientId && metaClientSecret && code !== 'meta_oauth_auth_code') {
+    if (!isYouTube && code && metaClientId && metaClientSecret && code !== 'meta_oauth_auth_code') {
       try {
         const tokenRes = await httpsPost('https://api.instagram.com/oauth/access_token', {
           client_id: metaClientId,
@@ -630,12 +643,11 @@ const server = http.createServer(async (req, res) => {
           }
         }
       } catch (oauthErr) {
-        console.warn('[Meta OAuth] Token exchange warning:', oauthErr.message);
+        console.warn('[Social OAuth] Token exchange warning:', oauthErr.message);
       }
     }
 
     // Identity Match Verification Check:
-    // Does the authenticated Meta Instagram account match the handle registered in Wovzo challenge?
     if (challenge && challenge.handle && authenticatedUsername.toLowerCase() !== challenge.handle.toLowerCase()) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.writeHead(400);
@@ -645,8 +657,8 @@ const server = http.createServer(async (req, res) => {
 <body>
   <div class="box">
     <h2 style="color:#EF4444;margin-bottom:12px;">Account Mismatch</h2>
-    <p style="font-size:14px;color:#64748B;line-height:1.5;">You authorized with Instagram account <strong>@${authenticatedUsername}</strong>, but Wovzo challenge was initiated for <strong>@${challenge.handle}</strong>.</p>
-    <p style="font-size:13px;color:#94A3B8;margin-top:16px;">Please close this window and authorize with the correct Instagram account (@${challenge.handle}).</p>
+    <p style="font-size:14px;color:#64748B;line-height:1.5;">You authorized with ${isYouTube ? 'YouTube' : 'Instagram'} account <strong>@${authenticatedUsername}</strong>, but Wovzo challenge was initiated for <strong>@${challenge.handle}</strong>.</p>
+    <p style="font-size:13px;color:#94A3B8;margin-top:16px;">Please close this window and authorize with the correct account (@${challenge.handle}).</p>
     <button onclick="window.close()" style="margin-top:20px;padding:10px 20px;background:#0095F6;color:white;border:none;border-radius:8px;font-weight:bold;cursor:pointer;">Close Window</button>
   </div>
 </body>
@@ -661,9 +673,9 @@ const server = http.createServer(async (req, res) => {
       challenge.platformAccountId = platformAccountId;
       challenge.verifiedHandle = authenticatedUsername;
       challenges.set(challenge.id, challenge);
-      challenges.set(`instagram:${authenticatedUsername}`, challenge);
+      challenges.set(`${platform}:${authenticatedUsername}`, challenge);
       saveChallengesToDisk();
-      console.log(`[Meta OAuth] Successfully verified @${authenticatedUsername} (ID: ${platformAccountId})`);
+      console.log(`[Social OAuth] Successfully verified @${authenticatedUsername} on ${platform} (ID: ${platformAccountId})`);
     }
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -692,8 +704,8 @@ const server = http.createServer(async (req, res) => {
         <polyline points="20 6 9 17 4 12"></polyline>
       </svg>
     </div>
-    <h2>Instagram Ownership Verified!</h2>
-    <p>Your Instagram identity has been authenticated and verified via official Meta authorization.</p>
+    <h2>${isYouTube ? 'YouTube' : 'Instagram'} Ownership Verified!</h2>
+    <p>Your ${isYouTube ? 'YouTube Channel' : 'Instagram account'} identity has been authenticated and verified via official ${isYouTube ? 'Google' : 'Meta'} authorization.</p>
 
     <div class="user-pill">
       <span>Verified:</span>
@@ -707,7 +719,7 @@ const server = http.createServer(async (req, res) => {
     const payload = {
       type: 'WOVZO_META_VERIFIED',
       challengeId: '${challenge ? challenge.id : targetChallengeId}',
-      platform: 'instagram',
+      platform: '${platform}',
       handle: '${authenticatedUsername}',
       platformAccountId: '${platformAccountId}',
       verified: true

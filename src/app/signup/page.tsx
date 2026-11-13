@@ -22,6 +22,20 @@ import {
   Clock, 
   ShieldCheck 
 } from "lucide-react";
+
+const InstagramIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+  </svg>
+);
+
+const YoutubeIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+  </svg>
+);
 import { supabase } from "@/lib/supabase";
 import { 
   createSocialVerificationChallenge, 
@@ -31,6 +45,8 @@ import {
   persistActiveChallenge,
   clearActiveChallenge,
   getMetaOAuthStartUrl,
+  getYouTubeOAuthStartUrl,
+  checkChallengeStatus,
   VerificationChallenge 
 } from "@/lib/verifyBio";
 
@@ -113,11 +129,14 @@ export default function Signup() {
     return () => window.removeEventListener('message', handleOAuthMessage);
   }, []);
 
-  // Trigger Meta OAuth popup
-  const handleOpenMetaOAuth = () => {
-    const targetHandle = challenge?.handle || handle.trim().replace(/^@+/, '') || 'creator';
+  // Trigger Official Social OAuth popup (Meta or Google)
+  const handleOpenSocialOAuth = () => {
+    const targetPlatform = challenge?.platform || selectedPlatform;
+    const targetHandle = challenge?.handle || handle.trim().replace(/^@+/, '') || (targetPlatform === 'youtube' ? 'channel' : 'creator');
     const cId = challenge?.challengeId || `oauth_${Date.now()}`;
-    const url = getMetaOAuthStartUrl(cId, targetHandle, role === 'brand' ? 'brand' : 'creator');
+    const url = targetPlatform === 'youtube'
+      ? getYouTubeOAuthStartUrl(cId, targetHandle, role === 'brand' ? 'brand' : 'creator')
+      : getMetaOAuthStartUrl(cId, targetHandle, role === 'brand' ? 'brand' : 'creator');
 
     const width = 540;
     const height = 660;
@@ -126,9 +145,28 @@ export default function Signup() {
 
     window.open(
       url,
-      'MetaInstagramOAuth',
+      'WovzoSocialOAuth',
       `width=${width},height=${height},top=${top},left=${left},status=no,resizable=yes`
     );
+  };
+
+  const handleOpenMetaOAuth = handleOpenSocialOAuth;
+
+  const handleCheckAuthStatus = async () => {
+    if (!challenge) return;
+    setVerifying(true);
+    setVerifyError(null);
+    const res = await checkChallengeStatus(challenge.challengeId, challenge.platform, challenge.handle);
+    setVerifying(false);
+    if (res.verified) {
+      setIsVerified(true);
+      setVerificationStatus('verified');
+      setVerifiedHandle(challenge.handle);
+      setVerifiedPlatformAccountId(res.platformAccountId || `${challenge.platform}_${challenge.handle}`);
+      setStep(3);
+    } else {
+      setVerifyError("Authorization pending. Tap 'Connect with " + (challenge.platform === 'youtube' ? 'YouTube' : 'Instagram') + "' to complete verification.");
+    }
   };
 
   // Timer countdown for challenge
@@ -425,7 +463,7 @@ export default function Signup() {
           <div className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition ${
             step === 2 ? 'bg-[#FF6A00] text-white shadow-sm' : isVerified || step > 2 ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-400'
           }`}>
-            <span>2. Bio Verify</span>
+            <span>2. Connect Social</span>
           </div>
           <div className="w-4 h-0.5 bg-gray-200"></div>
           <div className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition ${
@@ -542,215 +580,156 @@ export default function Signup() {
                 {verifying ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Generating Verification Code...</span>
+                    <span>Preparing Verification...</span>
                   </>
                 ) : (
                   <>
-                    <span>Generate Verification Code</span>
+                    <span>Continue to Social Verification</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
-
-              {selectedPlatform === "instagram" && (
-                <>
-                  <div className="relative flex py-1 items-center">
-                    <div className="flex-grow border-t border-gray-200"></div>
-                    <span className="flex-shrink mx-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Or Verify Directly</span>
-                    <div className="flex-grow border-t border-gray-200"></div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleOpenMetaOAuth}
-                    className="w-full py-3 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] hover:opacity-95 shadow-md shadow-pink-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Connect with Instagram (Meta OAuth)</span>
-                  </button>
-                </>
-              )}
             </form>
           )}
 
-          {/* ================= STEP 2: VERIFICATION CHALLENGE IN BIO ================= */}
+          {/* ================= STEP 2: OFFICIAL 1-CLICK SOCIAL CONNECT (SOLUTION 1) ================= */}
           {step === 2 && challenge && (
             <div className="space-y-5 animate-in fade-in">
-              <div className="text-center">
-                {/* 6 Formal Verification States Indicator */}
-                <div className="flex items-center justify-center gap-2 mb-2">
-                  {verifying ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 animate-pulse">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Checking {challenge.platform === 'instagram' ? 'Instagram' : 'YouTube'} Profile...</span>
+              {isVerified ? (
+                <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-4">
+                  <div className="w-16 h-16 bg-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/30 text-white">
+                    <Check className="w-8 h-8 stroke-[3]" />
+                  </div>
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+                      <BadgeCheck className="w-4 h-4 text-emerald-600" />
+                      <span>Ownership Verified</span>
                     </span>
-                  ) : timeLeft <= 0 || verificationStatus === 'expired' ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Verification Code Expired</span>
-                    </span>
-                  ) : verificationStatus === 'api_unavailable' ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Instagram API Unavailable</span>
-                    </span>
-                  ) : verificationStatus === 'code_not_found' ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Verification Code Not Found</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 border border-amber-200 text-amber-900">
-                      <Clock className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Waiting for Bio Update ({formatTime(timeLeft)} remaining)</span>
-                    </span>
-                  )}
+                    <h3 className="text-xl font-black text-gray-900 mt-2">
+                      @{verifiedHandle || challenge.handle}
+                    </h3>
+                    <p className="text-xs text-gray-600 mt-1">
+                      Identity verified successfully via official {challenge.platform === 'youtube' ? 'Google / YouTube' : 'Meta / Instagram'} OAuth.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="w-full py-3.5 px-4 bg-[#FF6A00] hover:bg-[#E55A00] text-white text-sm font-bold rounded-xl shadow-md shadow-orange-500/20 transition cursor-pointer"
+                  >
+                    Continue to Account Setup →
+                  </button>
                 </div>
-
-                <h3 className="text-lg font-bold text-gray-900">
-                  Add Code to Your {challenge.platform === 'instagram' ? 'Instagram Bio' : 'YouTube Description'}
-                </h3>
-                <p className="mt-1 text-xs text-gray-600">
-                  Verifying account ownership for <strong>@{challenge.handle}</strong>
-                </p>
-              </div>
-
-              {/* Code Box */}
-              <div className="p-4 bg-orange-50/70 border-2 border-dashed border-[#FF6A00]/40 rounded-2xl flex items-center justify-between">
-                <div>
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-orange-800">
-                    Your Persistent Verification Code
-                  </span>
-                  <span className="text-lg font-mono font-black text-[#FF6A00] tracking-wider select-all">
-                    {challenge.verificationCode}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  className="px-3.5 py-2 bg-[#FF6A00] hover:bg-[#E55A00] text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copied!' : 'Copy Code'}</span>
-                </button>
-              </div>
-
-              {/* Action Buttons: Open Platform */}
-              <div className="flex gap-2">
-                <a
-                  href={
-                    challenge.platform === 'instagram'
-                      ? `https://instagram.com/${challenge.handle}`
-                      : `https://youtube.com/@${challenge.handle}`
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex-1 py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open {challenge.platform === 'instagram' ? 'Instagram' : 'YouTube'}</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold rounded-xl transition cursor-pointer"
-                >
-                  <span>Change Handle</span>
-                </button>
-              </div>
-
-              {/* Clear Instructions */}
-              <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl text-xs space-y-1.5 text-gray-700">
-                <p className="font-bold text-gray-900">How to verify:</p>
-                <ol className="list-decimal list-inside space-y-1 text-[11px] text-gray-600">
-                  <li>Click <strong>Copy Code</strong> above.</li>
-                  <li>Paste the code into your {challenge.platform === 'instagram' ? 'Instagram Bio' : 'YouTube Channel Description'}.</li>
-                  <li>Save your profile changes in {challenge.platform === 'instagram' ? 'Instagram' : 'YouTube'}.</li>
-                  <li>Tap <strong>Verify Account</strong> below. The code stays identical throughout your session.</li>
-                </ol>
-              </div>
-
-              {/* Distinct Error Banner */}
-              {verifyError && (
-                <div className={`p-3.5 rounded-xl text-xs space-y-1.5 border ${
-                  verificationStatus === 'api_unavailable'
-                    ? 'bg-amber-50 border-amber-200 text-amber-900'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
-                }`}>
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      verificationStatus === 'api_unavailable' ? 'text-amber-600' : 'text-rose-600'
-                    }`} />
-                    <div className="space-y-1">
-                      <p className="font-bold">
-                        {verificationStatus === 'api_unavailable' 
-                          ? 'Instagram API Connection Notice' 
-                          : verificationStatus === 'expired' 
-                          ? 'Verification Expired' 
-                          : 'Verification Challenge Notice'}
-                      </p>
-                      <p className="text-[11.5px] leading-relaxed">{verifyError}</p>
-                      {challenge.platform === 'instagram' && (
-                        <button
-                          type="button"
-                          onClick={handleOpenMetaOAuth}
-                          className="mt-2 py-2 px-3 bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white text-xs font-bold rounded-lg shadow-sm flex items-center justify-center gap-1.5 cursor-pointer w-full"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Connect Directly with Meta OAuth</span>
-                        </button>
+              ) : (
+                <>
+                  <div className="text-center space-y-2">
+                    <div
+                      className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center shadow-md"
+                      style={{
+                        background: challenge.platform === 'youtube'
+                          ? 'linear-gradient(135deg, #FF0000, #CC0000)'
+                          : 'linear-gradient(45deg, #F58529, #DD2A7B, #8134AF, #515BD4)',
+                        boxShadow: challenge.platform === 'youtube'
+                          ? '0 6px 18px rgba(204,0,0,0.25)'
+                          : '0 6px 18px rgba(221,42,123,0.25)',
+                      }}
+                    >
+                      {challenge.platform === 'youtube' ? (
+                        <YoutubeIcon className="w-7 h-7 text-white fill-white" />
+                      ) : (
+                        <InstagramIcon className="w-7 h-7 text-white" />
                       )}
                     </div>
+                    <h3 className="text-lg font-bold text-gray-900">
+                      Verify Ownership of @{challenge.handle}
+                    </h3>
+                    <p className="text-xs text-gray-600 max-w-xs mx-auto">
+                      Connect your official {challenge.platform === 'youtube' ? 'YouTube channel' : 'Instagram account'} via 1-click authorization. No bio editing or codes needed!
+                    </p>
                   </div>
-                </div>
-              )}
 
-              {/* Action Buttons: Verify / Retry Verification */}
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={handleVerifyNow}
-                  disabled={verifying || timeLeft <= 0}
-                  className="w-full py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-[#FF6A00] hover:bg-[#E55A00] shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                >
-                  {verifying ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Checking {challenge.platform === 'instagram' ? 'Instagram Profile' : 'YouTube Channel'}...</span>
-                    </>
-                  ) : (
-                    <>
-                      <BadgeCheck className="w-4 h-4" />
-                      <span>{verifyError ? 'Retry Verification' : 'Verify Account'}</span>
-                    </>
+                  {/* Highlights */}
+                  <div className="p-3.5 bg-gray-50 border border-gray-200/80 rounded-xl space-y-2 text-xs text-gray-700">
+                    <div className="flex items-center gap-2 text-emerald-700 font-semibold">
+                      <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Instant 1-Click Verification</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-emerald-700 font-semibold">
+                      <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>No bio changes or profile copying required</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-emerald-700 font-semibold">
+                      <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Protected by official {challenge.platform === 'youtube' ? 'Google' : 'Meta'} OAuth 2.0</span>
+                    </div>
+                  </div>
+
+                  {verifyError && (
+                    <div className="p-3.5 rounded-xl text-xs border bg-rose-50 border-rose-200 text-rose-800 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                      <div className="space-y-1">
+                        <p className="font-bold">Verification Notice</p>
+                        <p className="text-[11.5px] leading-relaxed">{verifyError}</p>
+                      </div>
+                    </div>
                   )}
-                </button>
 
-                {challenge.platform === 'instagram' && (
-                  <button
-                    type="button"
-                    onClick={handleOpenMetaOAuth}
-                    className="w-full py-3 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] hover:opacity-95 shadow-md shadow-pink-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Connect with Instagram (Meta OAuth)</span>
-                  </button>
-                )}
+                  {/* Primary Connect Button */}
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenSocialOAuth}
+                      className="w-full py-4 px-5 rounded-xl text-sm font-bold text-white shadow-lg transition flex items-center justify-center gap-2.5 cursor-pointer transform active:scale-[0.99]"
+                      style={{
+                        background: challenge.platform === 'youtube'
+                          ? 'linear-gradient(135deg, #FF0000, #CC0000)'
+                          : 'linear-gradient(45deg, #F58529, #DD2A7B, #8134AF, #515BD4)',
+                        boxShadow: challenge.platform === 'youtube'
+                          ? '0 8px 24px rgba(204,0,0,0.25)'
+                          : '0 8px 24px rgba(221,42,123,0.25)',
+                      }}
+                    >
+                      {challenge.platform === 'youtube' ? (
+                        <YoutubeIcon className="w-5 h-5 fill-white" />
+                      ) : (
+                        <InstagramIcon className="w-5 h-5" />
+                      )}
+                      <span>Connect with {challenge.platform === 'youtube' ? 'YouTube (Google OAuth)' : 'Instagram (Meta OAuth)'}</span>
+                    </button>
 
-                {/* Regenerate Code Button (Available if expired or on retry) */}
-                {(timeLeft <= 0 || verificationStatus === 'expired' || verifyError) && (
-                  <button
-                    type="button"
-                    onClick={handleRegenerateCode}
-                    disabled={verifying}
-                    className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Regenerate New Verification Code</span>
-                  </button>
-                )}
-              </div>
+                    <button
+                      type="button"
+                      onClick={handleCheckAuthStatus}
+                      disabled={verifying}
+                      className="w-full py-3 px-4 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {verifying ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Checking Authorization Status...</span>
+                        </>
+                      ) : (
+                        <>
+                          <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>I've Authorized – Confirm Verification</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setStep(1)}
+                      className="w-full py-2.5 text-xs font-semibold text-gray-500 hover:text-gray-800 transition cursor-pointer"
+                    >
+                      ← Change Platform or Username
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-center text-gray-400">
+                    🔒 Protected by official OAuth 2.0. Wovzo does not receive your password or private direct messages.
+                  </p>
+                </>
+              )}
             </div>
           )}
 
