@@ -21,6 +21,27 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PERSISTENCE_FILE = path.join(__dirname, '../.verification_challenges.json');
 
+// Auto-load .env.local and .env
+const envPaths = [
+  path.join(__dirname, '../.env.local'),
+  path.join(__dirname, '../.env')
+];
+for (const envPath of envPaths) {
+  if (fs.existsSync(envPath)) {
+    const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
+    for (const line of lines) {
+      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
+      if (match) {
+        const key = match[1];
+        let val = (match[2] || '').trim().replace(/^['"]|['"]$/g, '');
+        if (!process.env[key]) {
+          process.env[key] = val;
+        }
+      }
+    }
+  }
+}
+
 const challenges = new Map();
 
 // Load challenges from disk on boot
@@ -566,6 +587,26 @@ const server = http.createServer(async (req, res) => {
     let postHandle = '';
     let challengeId = '';
 
+    // Check if Meta returned an error or user cancelled
+    const oauthError = url.searchParams.get('error') || url.searchParams.get('error_reason');
+    const oauthErrorDesc = url.searchParams.get('error_description') || '';
+    if (oauthError) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.writeHead(200);
+      res.end(`<!DOCTYPE html>
+<html>
+<head><title>Authorization Cancelled | Wovzo Collab</title><style>body{font-family:-apple-system,sans-serif;text-align:center;padding:40px;background:#F8FAFC;color:#0F172A}.card{background:white;padding:32px;border-radius:16px;max-width:400px;margin:auto;box-shadow:0 4px 16px rgba(0,0,0,0.06);border:1px solid #E2E8F0}h2{color:#EF4444;margin-bottom:12px;font-size:20px}p{font-size:13px;color:#64748B;line-height:1.5}</style></head>
+<body>
+  <div class="card">
+    <h2>Authorization Cancelled</h2>
+    <p>${oauthErrorDesc || 'You declined or cancelled the Instagram authorization dialog.'}</p>
+    <button onclick="window.close()" style="margin-top:20px;padding:12px 24px;background:#FF6A00;color:white;border:none;border-radius:10px;font-weight:bold;cursor:pointer;">Return to Wovzo</button>
+  </div>
+</body>
+</html>`);
+      return;
+    }
+
     if (req.method === 'POST') {
       const rawBody = await new Promise(resolve => {
         let b = '';
@@ -621,7 +662,8 @@ const server = http.createServer(async (req, res) => {
 
     if (!isYouTube && code && metaClientId && metaClientSecret && code !== 'meta_oauth_auth_code') {
       try {
-        const tokenRes = await httpsPost('https://api.instagram.com/oauth/access_token', {
+        console.log(`[Meta OAuth] Exchanging authorization code for access token with Meta API...`);
+        let tokenRes = await httpsPost('https://api.instagram.com/oauth/access_token', {
           client_id: metaClientId,
           client_secret: metaClientSecret,
           grant_type: 'authorization_code',
@@ -629,17 +671,32 @@ const server = http.createServer(async (req, res) => {
           code: code
         });
 
+        // Fallback to Facebook Graph API OAuth token exchange if needed
+        if (tokenRes.status !== 200) {
+          const fbTokenUrl = `https://graph.facebook.com/v21.0/oauth/access_token?client_id=${metaClientId}&client_secret=${metaClientSecret}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&code=${encodeURIComponent(code)}`;
+          tokenRes = await httpsGet(fbTokenUrl);
+        }
+
         if (tokenRes.status === 200) {
           const tokenData = JSON.parse(tokenRes.body);
           const accessToken = tokenData.access_token;
           const igUserId = tokenData.user_id;
 
           // Fetch authenticated user profile from Meta Graph API
-          const profileRes = await httpsGet(`https://graph.instagram.com/v21.0/me?fields=id,username,account_type&access_token=${accessToken}`);
+          let profileRes = await httpsGet(`https://graph.instagram.com/v21.0/me?fields=id,username,account_type&access_token=${accessToken}`);
+          if (profileRes.status !== 200) {
+            profileRes = await httpsGet(`https://graph.facebook.com/v21.0/me?fields=id,name,accounts{instagram_business_account{id,username}}&access_token=${accessToken}`);
+          }
+
           if (profileRes.status === 200) {
             const profileData = JSON.parse(profileRes.body);
-            authenticatedUsername = profileData.username.toLowerCase();
-            platformAccountId = profileData.id;
+            if (profileData.username) {
+              authenticatedUsername = profileData.username.toLowerCase();
+              platformAccountId = profileData.id;
+            } else if (profileData.accounts?.data?.[0]?.instagram_business_account?.username) {
+              authenticatedUsername = profileData.accounts.data[0].instagram_business_account.username.toLowerCase();
+              platformAccountId = profileData.accounts.data[0].instagram_business_account.id;
+            }
           }
         }
       } catch (oauthErr) {

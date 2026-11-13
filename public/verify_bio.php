@@ -33,6 +33,10 @@ if (file_exists($dataFile)) {
     $challenges = json_decode(file_get_contents($dataFile), true) ?: [];
 }
 
+// Official Meta Credentials
+define('META_CLIENT_ID', '1296115605830309');
+define('META_CLIENT_SECRET', '05b5e0878c5e972fbaa8f44a7263ef46');
+
 function saveChallenges($file, $data) {
     @file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT));
 }
