@@ -65,6 +65,7 @@ if (!empty($stateStr)) {
 $expectedHandle = strtolower(trim($state['handle'] ?? ''));
 $challengeId = $state['challengeId'] ?? '';
 $platform = $state['platform'] ?? 'instagram';
+$authMode = $state['mode'] ?? 'signup';
 
 $authenticatedUsername = null;
 $platformAccountId = null;
@@ -243,7 +244,64 @@ $challenges[$key] = $record;
 if (!empty($challengeId)) {
     $challenges[$challengeId] = $record;
 }
-@file_put_contents($dataFile, json_encode($challenges, JSON_PRETTY_PRINT));
+@file_put_contents($dataFile, json_encode($challenges, JSON_PRETTY_PRINT), LOCK_EX);
+
+// Exchange short-lived Instagram token for 60-day Long-Lived Access Token & save to .ig_tokens.json
+if (!empty($accessToken)) {
+    $longLivedToken = $accessToken;
+    $expiresIn = 3600;
+    $exchangeUrl = "https://graph.instagram.com/access_token?" . http_build_query([
+        'grant_type' => 'ig_exchange_token',
+        'client_secret' => META_CLIENT_SECRET,
+        'access_token' => $accessToken,
+    ]);
+    $chEx = curl_init($exchangeUrl);
+    curl_setopt($chEx, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($chEx, CURLOPT_SSL_VERIFYPEER, false);
+    $exRes = curl_exec($chEx);
+    curl_close($chEx);
+    $exData = json_decode($exRes, true) ?: [];
+    if (!empty($exData['access_token'])) {
+        $longLivedToken = $exData['access_token'];
+        $expiresIn = (int)($exData['expires_in'] ?? 5184000);
+    }
+
+    // Subscribe IG user to real comment & message webhooks
+    if (!empty($platformAccountId) && is_numeric($platformAccountId)) {
+        $subUrl = "https://graph.instagram.com/v21.0/{$platformAccountId}/subscribed_apps";
+        $chSub = curl_init($subUrl);
+        curl_setopt($chSub, CURLOPT_POST, true);
+        curl_setopt($chSub, CURLOPT_POSTFIELDS, http_build_query([
+            'subscribed_fields' => 'comments,messages',
+            'access_token' => $longLivedToken,
+        ]));
+        curl_setopt($chSub, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($chSub, CURLOPT_SSL_VERIFYPEER, false);
+        @curl_exec($chSub);
+        curl_close($chSub);
+    }
+
+    $tokenPaths = [
+        __DIR__ . '/../../../.ig_tokens.json',
+        __DIR__ . '/../../.ig_tokens.json',
+    ];
+    foreach ($tokenPaths as $tFile) {
+        $dir = dirname($tFile);
+        if (!is_dir($dir)) continue;
+        $tokens = file_exists($tFile) ? (json_decode(file_get_contents($tFile), true) ?: []) : [];
+        $tokens[$authenticatedUsername] = [
+            'handle' => $authenticatedUsername,
+            'ig_user_id' => $platformAccountId,
+            'access_token' => $longLivedToken,
+            'expires_at' => date('c', time() + $expiresIn),
+            'connected_at' => date('c'),
+        ];
+        if (!empty($platformAccountId)) {
+            $tokens['id:' . $platformAccountId] = $tokens[$authenticatedUsername];
+        }
+        @file_put_contents($tFile, json_encode($tokens, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -268,12 +326,24 @@ if (!empty($challengeId)) {
         <polyline points="20 6 9 17 4 12"></polyline>
       </svg>
     </div>
-    <h2 style="font-size:20px;font-weight:800;margin-bottom:6px;">Instagram Identity Verified!</h2>
+    <h2 style="font-size:20px;font-weight:800;margin-bottom:6px;">
+      <?= $authMode === 'automation' ? 'Instagram Automation Connected!' : 'Instagram Identity Verified!' ?>
+    </h2>
     <div class="user-pill" style="margin-bottom:16px;">
-      <span>Verified:</span>
+      <span>Connected:</span>
       <strong>@<?= htmlspecialchars($authenticatedUsername) ?></strong>
     </div>
 
+    <?php if ($authMode === 'automation'): ?>
+      <div style="background:#0F172A;border:1px solid #334155;border-radius:16px;padding:22px 18px;text-align:center;">
+        <p style="font-size:13px;color:#CBD5E1;margin-bottom:16px;line-height:1.5;">
+          Your live Reels, Comment Replies, and Instant Auto-DM permissions are now active on Wovzo Studio.
+        </p>
+        <button onclick="window.close()" class="btn" style="background:#10B981;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;">
+          Return to Wovzo App &rarr;
+        </button>
+      </div>
+    <?php else: ?>
     <!-- Direct Account Creation Form -->
     <div style="background:#0F172A;border:1px solid #334155;border-radius:16px;padding:20px 18px;text-align:left;">
       <h3 style="font-size:15px;font-weight:700;color:#F8FAFC;margin-bottom:4px;">Create Your Account</h3>
@@ -284,7 +354,7 @@ if (!empty($challengeId)) {
       <form id="regForm" onsubmit="handleAccountCreate(event)">
         <div style="margin-bottom:12px;">
           <label style="display:block;font-size:11px;font-weight:700;color:#94A3B8;text-transform:uppercase;margin-bottom:4px;">Full Name</label>
-          <input type="text" id="regName" placeholder="e.g. Asraf Ali" required style="width:100%;padding:11px 13px;background:#1E293B;border:1px solid #334155;border-radius:10px;color:white;font-size:13.5px;outline:none;" />
+          <input type="text" id="regName" placeholder="e.g. Priya Sharma" required style="width:100%;padding:11px 13px;background:#1E293B;border:1px solid #334155;border-radius:10px;color:white;font-size:13.5px;outline:none;" />
         </div>
 
         <div style="margin-bottom:12px;">
@@ -300,6 +370,7 @@ if (!empty($challengeId)) {
         <button type="submit" id="regBtn" class="btn" style="background:#FF6A00;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;">Create Account & Sign In &rarr;</button>
       </form>
     </div>
+    <?php endif; ?>
   </div>
 
   <script>

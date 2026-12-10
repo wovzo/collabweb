@@ -41,20 +41,23 @@ function saveChallenges($file, $data) {
     @file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT));
 }
 
-// 0. ACTION: AUTH INSTAGRAM START (Redirects user to Direct Instagram Password OAuth)
-if ($action === 'auth_instagram_start') {
+// 0. ACTION: AUTH INSTAGRAM START (Redirects user to Direct Instagram Password OAuth with full automation scopes)
+if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
     $metaClientId = META_CLIENT_ID;
     $metaRedirectUri = 'https://wovzo.com/collab/auth/instagram/callback';
+    $mode = ($action === 'auth_ig_automation') ? 'automation' : 'signup';
     
     $stateObj = [
         'challengeId' => $challengeId,
         'handle' => $cleanHandle,
         'platform' => 'instagram',
         'accountType' => $accountType,
+        'mode' => $mode,
         'ts' => time()
     ];
     $stateStr = rtrim(strtr(base64_encode(json_encode($stateObj)), '+/', '-_'), '=');
-    $authUrl = "https://www.instagram.com/oauth/authorize?client_id={$metaClientId}&redirect_uri=" . urlencode($metaRedirectUri) . "&response_type=code&scope=instagram_business_basic&enable_fb_login=0&force_authentication=1&state={$stateStr}";
+    $scopes = 'instagram_business_basic,instagram_business_manage_comments,instagram_business_manage_messages,instagram_business_content_publish';
+    $authUrl = "https://www.instagram.com/oauth/authorize?client_id={$metaClientId}&redirect_uri=" . urlencode($metaRedirectUri) . "&response_type=code&scope=" . urlencode($scopes) . "&enable_fb_login=0&force_authentication=1&state={$stateStr}";
     
     header("Location: $authUrl");
     exit;

@@ -1,12 +1,12 @@
 <?php
 /**
- * Wovzo Collab - Instagram Automation & Reel Scheduling Backend
- * Supports:
- * - Keyword-to-DM Rules Management
- * - Live Comment Simulator
- * - Activity Logs & Analytics
- * - Reel Scheduling & Auto-Publishing
- * - Meta Graph API Webhooks
+ * Wovzo Collab - Real Meta Graph API Instagram Automation & Reels Backend
+ * Zero mock/demo data. Connects directly to Meta Instagram Graph API v21.0:
+ * - OAuth long-lived token lookup (.ig_tokens.json)
+ * - Live Instagram Reels sync (GET /me/media)
+ * - Real Reel container upload, publish & first comment (POST /{ig-user-id}/media & media_publish)
+ * - Real Meta Webhooks comment listener -> Auto Comment Reply + Private Reply DM (comment_id)
+ * - Persistent keyword rules & real delivery logs (.instagram_automations.json, .instagram_automation_logs.json)
  */
 
 header('Content-Type: application/json; charset=utf-8');
@@ -19,103 +19,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-$DATA_DIR = __DIR__;
-$AUTOMATIONS_FILE = $DATA_DIR . '/.instagram_automations.json';
-$LOGS_FILE = $DATA_DIR . '/.instagram_automation_logs.json';
-$REELS_FILE = $DATA_DIR . '/.instagram_scheduled_reels.json';
+$DATA_DIR          = __DIR__;
+$AUTOMATIONS_FILE  = $DATA_DIR . '/.instagram_automations.json';
+$LOGS_FILE         = $DATA_DIR . '/.instagram_automation_logs.json';
+$REELS_FILE        = $DATA_DIR . '/.instagram_scheduled_reels.json';
+$TOKENS_FILE       = $DATA_DIR . '/.ig_tokens.json';
 
-function get_initial_automations() {
-    return [];
-}
-
-function get_initial_logs() {
-    return [];
-}
-
-function get_initial_reels() {
-    $now = date('c');
-    return [
-        [
-            'id' => 'reel_1',
-            'handle' => 'creator',
-            'title' => 'Top 3 Minimalist Winter Outfits under ₹2000',
-            'caption' => "Upgrade your winter wardrobe without breaking the bank! ❄️✨ Comment \"LINK\" and I will send you the exact shopping links & discount code instantly! 👇\n\n#WovzoPartner #Affiliate #MensFashion #StyleGuide",
-            'pinned_comment' => 'Comment "LINK" below to get all 3 outfit links straight to your DM! 🛍️',
-            'video_url' => 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800',
-            'thumbnail_url' => 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600',
-            'campaign_name' => 'H&M Winter Essentials',
-            'scheduled_time' => date('c', time() + 86400 * 2),
-            'status' => 'scheduled',
-            'auto_dm_enabled' => true,
-            'target_keyword' => 'LINK',
-            'comments_count' => 0,
-            'dms_sent_count' => 0,
-            'created_at' => date('c', time() - 86400)
-        ],
-        [
-            'id' => 'reel_2',
-            'handle' => 'creator',
-            'title' => 'Tech Desk Setup 2026 - My Everyday Essentials',
-            'caption' => "Everything on my desk that keeps me 10x productive! 💻🚀 Comment \"PRICE\" or \"LINK\" for the gear list.\n\n#Affiliate #TechSetup #DeskGoals #WovzoCreator",
-            'pinned_comment' => 'Drop "LINK" for direct Amazon & Wovzo discount links! ⚡',
-            'video_url' => 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=800',
-            'thumbnail_url' => 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600',
-            'campaign_name' => 'Keychron & Anker Desk Tech',
-            'scheduled_time' => date('c', time() - 86400 * 3),
-            'published_at' => date('c', time() - 86400 * 3),
-            'status' => 'published',
-            'ig_media_id' => '17983471829374612',
-            'ig_permalink' => 'https://www.instagram.com/reel/DCXYZ123/',
-            'auto_dm_enabled' => true,
-            'target_keyword' => 'LINK',
-            'comments_count' => 89,
-            'dms_sent_count' => 82,
-            'created_at' => date('c', time() - 86400 * 4)
-        ],
-        [
-            'id' => 'reel_3',
-            'handle' => 'creator',
-            'title' => 'Vitamin C Glow Serum Morning Routine',
-            'caption' => "My 3-step morning skincare glow routine 🍊✨ Comment \"GLOW\" or \"LINK\" and I'll DM you the exact serum link + 20% off code!",
-            'pinned_comment' => 'Comment "GLOW" for the flat 20% discount link! ✨',
-            'video_url' => 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=800',
-            'thumbnail_url' => 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=600',
-            'campaign_name' => 'Mamaearth Vitamin C Glow',
-            'scheduled_time' => date('c', time() - 86400 * 5),
-            'published_at' => date('c', time() - 86400 * 5),
-            'status' => 'published',
-            'ig_media_id' => '17983471829379901',
-            'ig_permalink' => 'https://www.instagram.com/reel/DCGLOW99/',
-            'auto_dm_enabled' => false,
-            'target_keyword' => 'GLOW',
-            'comments_count' => 142,
-            'dms_sent_count' => 0,
-            'created_at' => date('c', time() - 86400 * 6)
-        ],
-        [
-            'id' => 'reel_4',
-            'handle' => 'creator',
-            'title' => 'boAt ANC Earbuds Real Sound Test',
-            'caption' => "Testing active noise cancellation in peak Chennai traffic 🎧🔥 Comment \"BUY\" for the exclusive launch deal link!",
-            'pinned_comment' => 'Comment "BUY" to get the ₹999 launch price link in DM! 🎧',
-            'video_url' => 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=800',
-            'thumbnail_url' => 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600',
-            'campaign_name' => 'boAt Lifestyle ANC',
-            'scheduled_time' => date('c', time() - 86400 * 7),
-            'published_at' => date('c', time() - 86400 * 7),
-            'status' => 'published',
-            'ig_media_id' => '17983471829375520',
-            'ig_permalink' => 'https://www.instagram.com/reel/DCBOAT55/',
-            'auto_dm_enabled' => false,
-            'target_keyword' => 'BUY',
-            'comments_count' => 64,
-            'dms_sent_count' => 0,
-            'created_at' => date('c', time() - 86400 * 8)
-        ]
-    ];
-}
-
-function read_json($path, $fallback_fn) {
+function read_json($path) {
     if (file_exists($path)) {
         $content = @file_get_contents($path);
         if ($content) {
@@ -123,23 +33,76 @@ function read_json($path, $fallback_fn) {
             if (is_array($decoded)) return $decoded;
         }
     }
-    $initial = $fallback_fn();
-    @file_put_contents($path, json_encode($initial, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-    return $initial;
+    return [];
 }
 
 function write_json($path, $data) {
-    return @file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    return @file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX) !== false;
+}
+
+function ig_http_get($url) {
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    return ['code' => $code, 'body' => json_decode($res, true) ?: [], 'raw' => $res, 'error' => $err];
+}
+
+function ig_http_post_form($url, $fields) {
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 20);
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    return ['code' => $code, 'body' => json_decode($res, true) ?: [], 'raw' => $res, 'error' => $err];
+}
+
+function ig_http_post_json($url, $payload) {
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    return ['code' => $code, 'body' => json_decode($res, true) ?: [], 'raw' => $res, 'error' => $err];
+}
+
+function get_ig_token_record($tokensFile, $handle, $igUserId = '') {
+    $tokens = read_json($tokensFile);
+    if (!empty($handle) && isset($tokens[$handle])) {
+        return $tokens[$handle];
+    }
+    if (!empty($igUserId) && isset($tokens['id:' . $igUserId])) {
+        return $tokens['id:' . $igUserId];
+    }
+    return null;
 }
 
 $raw_input = file_get_contents('php://input');
 $body = json_decode($raw_input, true) ?: [];
 $action = $_GET['action'] ?? $body['action'] ?? '';
-$handle = strtolower(ltrim($_GET['handle'] ?? $body['handle'] ?? '', '@'));
+$handle = strtolower(ltrim(trim($_GET['handle'] ?? $body['handle'] ?? ''), '@'));
 
-// META WEBHOOK CHALLENGE
+// ------------------------------------------------------------------
+// 0A. META WEBHOOK VERIFICATION CHALLENGE (GET)
+// ------------------------------------------------------------------
 if (isset($_GET['hub_mode']) && $_GET['hub_mode'] === 'subscribe' && isset($_GET['hub_challenge'])) {
     if (($_GET['hub_verify_token'] ?? '') === 'wovzo_meta_webhook_secret_2026') {
+        header('Content-Type: text/plain');
         echo $_GET['hub_challenge'];
         exit;
     }
@@ -148,23 +111,174 @@ if (isset($_GET['hub_mode']) && $_GET['hub_mode'] === 'subscribe' && isset($_GET
     exit;
 }
 
-// 1. GET AUTOMATIONS
-if ($action === 'get_automations' || ($action === '' && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['view']))) {
-    $rules = read_json($AUTOMATIONS_FILE, 'get_initial_automations');
-    $filtered = array_values(array_filter($rules, function($r) use ($handle) {
-        return empty($handle) || strtolower($r['handle']) === $handle;
-    }));
-    echo json_encode(['success' => true, 'automations' => $filtered]);
+// ------------------------------------------------------------------
+// 0B. REAL META WEBHOOK EVENT RECEIVER (POST) -> COMMENT REPLY & DM
+// ------------------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instagram' && !empty($body['entry'])) {
+    $rules = read_json($AUTOMATIONS_FILE);
+    $logs  = read_json($LOGS_FILE);
+
+    foreach ($body['entry'] as $entry) {
+        $entryIgId = (string)($entry['id'] ?? '');
+        $changes = $entry['changes'] ?? [];
+        foreach ($changes as $change) {
+            if (($change['field'] ?? '') !== 'comments') continue;
+            $val         = $change['value'] ?? [];
+            $commentId   = (string)($val['id'] ?? '');
+            $commentText = trim((string)($val['text'] ?? ''));
+            $commenter   = (string)($val['from']['username'] ?? '');
+            $mediaId     = (string)($val['media']['id'] ?? '');
+            if (empty($commentId) || empty($commentText)) continue;
+
+            // Find token for this IG Business/Creator account
+            $tokenRec = get_ig_token_record($TOKENS_FILE, $handle, $entryIgId);
+            $acctHandle = strtolower($tokenRec['handle'] ?? $handle);
+            $accessToken = $tokenRec['access_token'] ?? '';
+            $igUserId = (string)($tokenRec['ig_user_id'] ?? $entryIgId);
+
+            // Prevent replying to our own bot replies
+            if (!empty($acctHandle) && strtolower($commenter) === $acctHandle) continue;
+
+            // Prioritize rules targeting this exact Reel, fallback to ALL rules for this handle
+            $candidates = [];
+            foreach ($rules as $idx => $r) {
+                if (empty($r['is_active'])) continue;
+                if (!empty($acctHandle) && strtolower($r['handle'] ?? '') !== $acctHandle) continue;
+                $rm = $r['target_media_id'] ?? 'ALL';
+                if (!empty($mediaId) && $rm === $mediaId) {
+                    array_unshift($candidates, $idx);
+                } elseif ($rm === 'ALL') {
+                    $candidates[] = $idx;
+                }
+            }
+
+            $matchedIdx = null;
+            $matchedKw = '';
+            foreach ($candidates as $idx) {
+                foreach (($rules[$idx]['keywords'] ?? []) as $kw) {
+                    $cleanKw = strtoupper(trim((string)$kw));
+                    if ($cleanKw === '') continue;
+                    $mode = $rules[$idx]['match_mode'] ?? 'contains';
+                    $hit = ($mode === 'exact')
+                        ? (strtoupper($commentText) === $cleanKw)
+                        : (stripos($commentText, $cleanKw) !== false);
+                    if ($hit) {
+                        $matchedIdx = $idx;
+                        $matchedKw = $cleanKw;
+                        break 2;
+                    }
+                }
+            }
+
+            if ($matchedIdx === null) continue;
+
+            $matchedRule = &$rules[$matchedIdx];
+            $replies = !empty($matchedRule['public_reply_templates'])
+                ? $matchedRule['public_reply_templates']
+                : ['Sent you the link via DM!'];
+            $chosenReply = $replies[array_rand($replies)];
+            $publicReply = str_ireplace('{username}', $commenter ? "@$commenter" : '', $chosenReply);
+            $dmText = str_ireplace('{username}', $commenter ? "@$commenter" : 'there', $matchedRule['dm_template'] ?? '');
+
+            $replyStatus = 'no_token';
+            $dmStatus = 'no_token';
+
+            if (!empty($accessToken)) {
+                // 1. Real Public Comment Reply via Meta Graph API
+                $repRes = ig_http_post_form(
+                    "https://graph.instagram.com/v21.0/{$commentId}/replies",
+                    ['message' => $publicReply, 'access_token' => $accessToken]
+                );
+                $replyStatus = ($repRes['code'] >= 200 && $repRes['code'] < 300)
+                    ? 'sent'
+                    : ('failed_' . $repRes['code']);
+
+                // 2. Real Private Reply DM triggered by comment_id via Meta Messaging API
+                if (!empty($igUserId) && !empty($dmText)) {
+                    $dmRes = ig_http_post_json(
+                        "https://graph.instagram.com/v21.0/{$igUserId}/messages?access_token=" . urlencode($accessToken),
+                        [
+                            'recipient' => ['comment_id' => $commentId],
+                            'message'   => ['text' => $dmText],
+                        ]
+                    );
+                    $dmStatus = ($dmRes['code'] >= 200 && $dmRes['code'] < 300)
+                        ? 'delivered'
+                        : ('failed_' . $dmRes['code'] . ': ' . ($dmRes['body']['error']['message'] ?? ''));
+                }
+            }
+
+            if ($replyStatus === 'sent') {
+                $matchedRule['total_replies'] = ($matchedRule['total_replies'] ?? 0) + 1;
+            }
+            if ($dmStatus === 'delivered') {
+                $matchedRule['total_dms'] = ($matchedRule['total_dms'] ?? 0) + 1;
+            }
+
+            array_unshift($logs, [
+                'id'                 => 'log_live_' . round(microtime(true) * 1000),
+                'handle'             => $acctHandle,
+                'media_id'           => $mediaId,
+                'comment_id'         => $commentId,
+                'commenter_username' => $commenter,
+                'comment_text'       => $commentText,
+                'matched_keyword'    => $matchedKw,
+                'rule_name'          => $matchedRule['name'] ?? 'Auto-DM',
+                'public_reply'       => $publicReply,
+                'dm_text'            => $dmText,
+                'reply_status'       => $replyStatus,
+                'status'             => $dmStatus,
+                'source'             => 'meta_webhook_live',
+                'created_at'         => date('c'),
+            ]);
+        }
+    }
+
+    if (count($logs) > 200) $logs = array_slice($logs, 0, 200);
+    write_json($AUTOMATIONS_FILE, $rules);
+    write_json($LOGS_FILE, $logs);
+
+    echo json_encode(['status' => 'EVENT_RECEIVED']);
     exit;
 }
 
-// 2. SAVE AUTOMATION
+$tokenRec = !empty($handle) ? get_ig_token_record($TOKENS_FILE, $handle) : null;
+$igConnected = !empty($tokenRec['access_token']);
+
+// ------------------------------------------------------------------
+// 1. CONNECTION STATUS & AUTOMATION RULES (GET)
+// ------------------------------------------------------------------
+if ($action === 'get_automations' || ($action === '' && $_SERVER['REQUEST_METHOD'] === 'GET')) {
+    $rules = read_json($AUTOMATIONS_FILE);
+    $filtered = array_values(array_filter($rules, function($r) use ($handle) {
+        if (empty($handle)) return false;
+        return strtolower($r['handle'] ?? '') === $handle;
+    }));
+    echo json_encode([
+        'success'      => true,
+        'ig_connected' => $igConnected,
+        'ig_user_id'   => $tokenRec['ig_user_id'] ?? null,
+        'expires_at'   => $tokenRec['expires_at'] ?? null,
+        'automations'  => $filtered,
+    ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
+// 2. SAVE / UPDATE AUTOMATION RULE
+// ------------------------------------------------------------------
 if ($action === 'save_automation') {
-    $rules = read_json($AUTOMATIONS_FILE, 'get_initial_automations');
+    if (empty($handle)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Instagram handle required.']);
+        exit;
+    }
+
+    $rules = read_json($AUTOMATIONS_FILE);
     $ruleId = $body['id'] ?? ('auto_' . round(microtime(true) * 1000));
     $existingIndex = -1;
     foreach ($rules as $idx => $r) {
-        if ($r['id'] === $ruleId) {
+        if (($r['id'] ?? '') === $ruleId) {
             $existingIndex = $idx;
             break;
         }
@@ -178,27 +292,27 @@ if ($action === 'save_automation') {
     }
     if (empty($keywords)) $keywords = ['LINK'];
 
-    $rawReplies = $body['public_reply_templates'] ?? ($body['public_reply'] ? [$body['public_reply']] : ['Sent you the link via DM! 📥✨']);
-    $publicReplies = is_array($rawReplies) && count($rawReplies) > 0 ? $rawReplies : ['Sent you the link via DM! 📥✨'];
+    $rawReplies = $body['public_reply_templates'] ?? (!empty($body['public_reply']) ? [$body['public_reply']] : ['Sent you the link via DM!']);
+    $publicReplies = is_array($rawReplies) && count($rawReplies) > 0 ? $rawReplies : ['Sent you the link via DM!'];
 
     $newRule = [
-        'id' => $ruleId,
-        'handle' => $handle ?: 'creator',
-        'name' => $body['name'] ?? 'New Auto-DM Rule',
-        'target_media_id' => $body['target_media_id'] ?? 'ALL',
-        'target_reel_title' => $body['target_reel_title'] ?? 'All Reels & Posts',
+        'id'                    => $ruleId,
+        'handle'                => $handle,
+        'name'                  => trim($body['name'] ?? 'Auto-DM Rule'),
+        'target_media_id'       => $body['target_media_id'] ?? 'ALL',
+        'target_reel_title'     => $body['target_reel_title'] ?? 'All Reels & Posts',
         'target_reel_thumbnail' => $body['target_reel_thumbnail'] ?? '',
-        'keywords' => $keywords,
-        'match_mode' => $body['match_mode'] ?? 'contains',
-        'is_active' => isset($body['is_active']) ? (bool)$body['is_active'] : true,
-        'public_reply_templates' => $publicReplies,
-        'dm_template' => $body['dm_template'] ?? "Hey @{username}! 👋 Here is the official link: https://wovzo.com/c/product-link",
-        'affiliate_link' => $body['affiliate_link'] ?? 'https://wovzo.com/c/product-link',
-        'coupon_code' => $body['coupon_code'] ?? '',
-        'total_replies' => $existingIndex >= 0 ? ($rules[$existingIndex]['total_replies'] ?? 0) : 0,
-        'total_dms' => $existingIndex >= 0 ? ($rules[$existingIndex]['total_dms'] ?? 0) : 0,
-        'created_at' => $existingIndex >= 0 ? ($rules[$existingIndex]['created_at'] ?? date('c')) : date('c'),
-        'updated_at' => date('c')
+        'keywords'              => $keywords,
+        'match_mode'            => $body['match_mode'] ?? 'contains',
+        'is_active'             => isset($body['is_active']) ? (bool)$body['is_active'] : true,
+        'public_reply_templates'=> $publicReplies,
+        'dm_template'           => $body['dm_template'] ?? '',
+        'affiliate_link'        => $body['affiliate_link'] ?? '',
+        'coupon_code'           => $body['coupon_code'] ?? '',
+        'total_replies'         => $existingIndex >= 0 ? ($rules[$existingIndex]['total_replies'] ?? 0) : 0,
+        'total_dms'             => $existingIndex >= 0 ? ($rules[$existingIndex]['total_dms'] ?? 0) : 0,
+        'created_at'            => $existingIndex >= 0 ? ($rules[$existingIndex]['created_at'] ?? date('c')) : date('c'),
+        'updated_at'            => date('c'),
     ];
 
     if ($existingIndex >= 0) {
@@ -212,26 +326,30 @@ if ($action === 'save_automation') {
     exit;
 }
 
-// 3. DELETE AUTOMATION
+// ------------------------------------------------------------------
+// 3. DELETE AUTOMATION RULE
+// ------------------------------------------------------------------
 if ($action === 'delete_automation') {
     $id = $body['id'] ?? $_GET['id'] ?? '';
-    $rules = read_json($AUTOMATIONS_FILE, 'get_initial_automations');
+    $rules = read_json($AUTOMATIONS_FILE);
     $rules = array_values(array_filter($rules, function($r) use ($id) {
-        return $r['id'] !== $id;
+        return ($r['id'] ?? '') !== $id;
     }));
     write_json($AUTOMATIONS_FILE, $rules);
     echo json_encode(['success' => true, 'deleted_id' => $id]);
     exit;
 }
 
-// 4. TOGGLE AUTOMATION
+// ------------------------------------------------------------------
+// 4. TOGGLE AUTOMATION RULE
+// ------------------------------------------------------------------
 if ($action === 'toggle_automation') {
     $id = $body['id'] ?? $_GET['id'] ?? '';
-    $rules = read_json($AUTOMATIONS_FILE, 'get_initial_automations');
+    $rules = read_json($AUTOMATIONS_FILE);
     $updatedState = null;
     foreach ($rules as &$r) {
-        if ($r['id'] === $id) {
-            $r['is_active'] = isset($body['is_active']) ? (bool)$body['is_active'] : !$r['is_active'];
+        if (($r['id'] ?? '') === $id) {
+            $r['is_active'] = isset($body['is_active']) ? (bool)$body['is_active'] : !($r['is_active'] ?? false);
             $updatedState = $r['is_active'];
             break;
         }
@@ -241,10 +359,12 @@ if ($action === 'toggle_automation') {
     exit;
 }
 
-// 5. SIMULATE COMMENT & BOT MATCH
+// ------------------------------------------------------------------
+// 5. RULE MATCH TESTER (Tests only real saved rules; does NOT fake IG metrics)
+// ------------------------------------------------------------------
 if ($action === 'simulate_automation') {
-    $commenter = ltrim($body['commenter_username'] ?? 'test_follower', '@');
-    $commentText = trim($body['comment_text'] ?? '');
+    $commenter     = ltrim($body['commenter_username'] ?? 'viewer', '@');
+    $commentText   = trim($body['comment_text'] ?? '');
     $targetMediaId = trim($body['media_id'] ?? 'ALL');
 
     if (!$commentText) {
@@ -253,14 +373,13 @@ if ($action === 'simulate_automation') {
         exit;
     }
 
-    $rules = read_json($AUTOMATIONS_FILE, 'get_initial_automations');
+    $rules = read_json($AUTOMATIONS_FILE);
     $matchedRule = null;
     $matchedKeyword = '';
 
-    // First prefer rules targeting this exact Reel, then fallback to ALL Reels rules
     $candidateIndices = [];
     foreach ($rules as $idx => $rule) {
-        if (strtolower($rule['handle']) !== $handle || empty($rule['is_active'])) continue;
+        if (strtolower($rule['handle'] ?? '') !== $handle || empty($rule['is_active'])) continue;
         $ruleMedia = $rule['target_media_id'] ?? 'ALL';
         if ($targetMediaId !== 'ALL' && $ruleMedia === $targetMediaId) {
             array_unshift($candidateIndices, $idx);
@@ -270,21 +389,19 @@ if ($action === 'simulate_automation') {
     }
 
     foreach ($candidateIndices as $idx) {
-        $rule = &$rules[$idx];
-        foreach ($rule['keywords'] as $kw) {
-            $cleanKw = strtoupper(trim($kw));
+        $rule = $rules[$idx];
+        foreach (($rule['keywords'] ?? []) as $kw) {
+            $cleanKw = strtoupper(trim((string)$kw));
             if (!$cleanKw) continue;
-            $upperComment = strtoupper($commentText);
-
             if (($rule['match_mode'] ?? 'contains') === 'exact') {
-                if ($upperComment === $cleanKw) {
-                    $matchedRule = &$rule;
+                if (strtoupper($commentText) === $cleanKw) {
+                    $matchedRule = $rule;
                     $matchedKeyword = $cleanKw;
                     break 2;
                 }
             } else {
                 if (stripos($commentText, $cleanKw) !== false) {
-                    $matchedRule = &$rule;
+                    $matchedRule = $rule;
                     $matchedKeyword = $cleanKw;
                     break 2;
                 }
@@ -294,97 +411,138 @@ if ($action === 'simulate_automation') {
 
     if (!$matchedRule) {
         echo json_encode([
-            'success' => true,
-            'matched' => false,
+            'success'            => true,
+            'matched'            => false,
             'commenter_username' => $commenter,
-            'comment_text' => $commentText,
-            'message' => 'No active automation rule matched the comment.'
+            'comment_text'       => $commentText,
+            'message'            => 'No active rule for this account matched that comment.'
         ]);
         exit;
     }
 
-    $replies = !empty($matchedRule['public_reply_templates']) ? $matchedRule['public_reply_templates'] : ['Sent you the link via DM! 📥'];
+    $replies = !empty($matchedRule['public_reply_templates'])
+        ? $matchedRule['public_reply_templates']
+        : ['Sent you the link via DM!'];
     $chosenReply = $replies[array_rand($replies)];
     $publicReply = str_ireplace('{username}', "@$commenter", $chosenReply);
-    $dmText = str_ireplace('{username}', "@$commenter", $matchedRule['dm_template']);
-
-    $matchedRule['total_replies'] = ($matchedRule['total_replies'] ?? 0) + 1;
-    $matchedRule['total_dms'] = ($matchedRule['total_dms'] ?? 0) + 1;
-    write_json($AUTOMATIONS_FILE, $rules);
-
-    $logs = read_json($LOGS_FILE, 'get_initial_logs');
-    $newLog = [
-        'id' => 'log_' . round(microtime(true) * 1000),
-        'handle' => $handle,
-        'commenter_username' => $commenter,
-        'comment_text' => $commentText,
-        'matched_keyword' => $matchedKeyword,
-        'rule_name' => $matchedRule['name'],
-        'public_reply' => $publicReply,
-        'dm_text' => $dmText,
-        'status' => 'delivered',
-        'created_at' => date('c')
-    ];
-    array_unshift($logs, $newLog);
-    if (count($logs) > 100) array_pop($logs);
-    write_json($LOGS_FILE, $logs);
+    $dmText = str_ireplace('{username}', "@$commenter", $matchedRule['dm_template'] ?? '');
 
     echo json_encode([
-        'success' => true,
-        'matched' => true,
-        'rule_id' => $matchedRule['id'],
-        'rule_name' => $matchedRule['name'],
-        'matched_keyword' => $matchedKeyword,
-        'public_reply' => $publicReply,
-        'dm_text' => $dmText,
+        'success'            => true,
+        'matched'            => true,
+        'is_dry_run'         => true,
+        'rule_id'            => $matchedRule['id'],
+        'rule_name'          => $matchedRule['name'],
+        'matched_keyword'    => $matchedKeyword,
+        'public_reply'       => $publicReply,
+        'dm_text'            => $dmText,
         'commenter_username' => $commenter,
-        'log' => $newLog
     ]);
     exit;
 }
 
-// 6. GET LOGS
+// ------------------------------------------------------------------
+// 6. GET REAL ACTIVITY LOGS (Only real webhook/API events)
+// ------------------------------------------------------------------
 if ($action === 'get_logs') {
-    $logs = read_json($LOGS_FILE, 'get_initial_logs');
+    $logs = read_json($LOGS_FILE);
     $filtered = array_values(array_filter($logs, function($l) use ($handle) {
-        return empty($handle) || strtolower($l['handle']) === $handle;
+        if (empty($handle)) return false;
+        return strtolower($l['handle'] ?? '') === $handle;
     }));
     echo json_encode(['success' => true, 'logs' => $filtered]);
     exit;
 }
 
-// 7. GET REELS
+// ------------------------------------------------------------------
+// 7. GET REAL INSTAGRAM REELS (Meta Graph API /me/media + local queue)
+// ------------------------------------------------------------------
 if ($action === 'get_reels') {
-    $reels = read_json($REELS_FILE, 'get_initial_reels');
-    $filtered = array_values(array_filter($reels, function($r) use ($handle) {
-        return empty($handle) || strtolower($r['handle']) === $handle;
-    }));
-    if (empty($filtered)) {
-        $filtered = $reels;
+    $liveReels = [];
+    $igError = null;
+
+    if ($igConnected && !empty($tokenRec['access_token'])) {
+        $mediaUrl = "https://graph.instagram.com/v21.0/me/media?" . http_build_query([
+            'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
+            'limit'        => 25,
+            'access_token' => $tokenRec['access_token'],
+        ]);
+        $resp = ig_http_get($mediaUrl);
+        if ($resp['code'] >= 200 && $resp['code'] < 300 && !empty($resp['body']['data'])) {
+            foreach ($resp['body']['data'] as $m) {
+                $mType = strtoupper($m['media_product_type'] ?? $m['media_type'] ?? '');
+                if ($mType !== 'REELS' && $mType !== 'VIDEO') continue;
+                $caption = trim((string)($m['caption'] ?? ''));
+                $firstLine = $caption !== '' ? trim(explode("\n", $caption)[0]) : 'Instagram Reel';
+                if (mb_strlen($firstLine) > 65) $firstLine = mb_substr($firstLine, 0, 62) . '...';
+
+                $liveReels[] = [
+                    'id'              => $m['id'],
+                    'ig_media_id'     => $m['id'],
+                    'handle'          => $handle,
+                    'title'           => $firstLine,
+                    'caption'         => $caption,
+                    'thumbnail_url'   => $m['thumbnail_url'] ?? $m['media_url'] ?? '',
+                    'video_url'       => $m['media_url'] ?? '',
+                    'ig_permalink'    => $m['permalink'] ?? '',
+                    'status'          => 'published',
+                    'published_at'    => $m['timestamp'] ?? date('c'),
+                    'comments_count'  => (int)($m['comments_count'] ?? 0),
+                    'likes_count'     => (int)($m['like_count'] ?? 0),
+                    'source'          => 'meta_graph_api',
+                ];
+            }
+        } elseif (!empty($resp['body']['error']['message'])) {
+            $igError = $resp['body']['error']['message'];
+        }
     }
-    echo json_encode(['success' => true, 'reels' => $filtered]);
+
+    // Merge user's saved scheduled/draft reels for this handle
+    $savedReels = read_json($REELS_FILE);
+    $liveIds = array_column($liveReels, 'ig_media_id');
+    $userSaved = array_values(array_filter($savedReels, function($r) use ($handle, $liveIds) {
+        if (empty($handle) || strtolower($r['handle'] ?? '') !== $handle) return false;
+        if (!empty($r['ig_media_id']) && in_array($r['ig_media_id'], $liveIds, true)) return false;
+        return true;
+    }));
+
+    $merged = array_merge($userSaved, $liveReels);
+
+    echo json_encode([
+        'success'      => true,
+        'ig_connected' => $igConnected,
+        'ig_error'     => $igError,
+        'reels'        => $merged,
+    ]);
     exit;
 }
 
-// 8. SCHEDULE REEL
+// ------------------------------------------------------------------
+// 8. SCHEDULE REEL LOCALLY ON HOSTING
+// ------------------------------------------------------------------
 if ($action === 'schedule_reel') {
-    $reels = read_json($REELS_FILE, 'get_initial_reels');
+    if (empty($handle)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Instagram handle required.']);
+        exit;
+    }
+    $reels = read_json($REELS_FILE);
     $newReel = [
-        'id' => 'reel_' . round(microtime(true) * 1000),
-        'handle' => $handle ?: 'creator',
-        'title' => $body['title'] ?? 'Untitled Reel',
-        'caption' => $body['caption'] ?? '',
-        'pinned_comment' => $body['pinned_comment'] ?? '',
-        'video_url' => $body['video_url'] ?? 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800',
-        'thumbnail_url' => $body['thumbnail_url'] ?? 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600',
-        'campaign_name' => $body['campaign_name'] ?? 'Affiliate Collaboration',
+        'id'             => 'reel_' . round(microtime(true) * 1000),
+        'handle'         => $handle,
+        'title'          => trim($body['title'] ?? 'Scheduled Reel'),
+        'caption'        => trim($body['caption'] ?? ''),
+        'pinned_comment' => trim($body['pinned_comment'] ?? ''),
+        'video_url'      => trim($body['video_url'] ?? ''),
+        'thumbnail_url'  => trim($body['thumbnail_url'] ?? ''),
+        'campaign_name'  => trim($body['campaign_name'] ?? ''),
         'scheduled_time' => $body['scheduled_time'] ?? date('c', time() + 86400),
-        'status' => 'scheduled',
-        'auto_dm_enabled' => isset($body['auto_dm_enabled']) ? (bool)$body['auto_dm_enabled'] : true,
-        'target_keyword' => strtoupper($body['target_keyword'] ?? 'LINK'),
+        'status'         => 'scheduled',
+        'auto_dm_enabled'=> isset($body['auto_dm_enabled']) ? (bool)$body['auto_dm_enabled'] : true,
+        'target_keyword' => strtoupper(trim($body['target_keyword'] ?? '')),
         'comments_count' => 0,
         'dms_sent_count' => 0,
-        'created_at' => date('c')
+        'created_at'     => date('c'),
     ];
     array_unshift($reels, $newReel);
     write_json($REELS_FILE, $reels);
@@ -392,57 +550,154 @@ if ($action === 'schedule_reel') {
     exit;
 }
 
-// 9. PUBLISH REEL NOW
+// ------------------------------------------------------------------
+// 9. PUBLISH REEL DIRECTLY TO INSTAGRAM VIA META GRAPH API v21.0
+// ------------------------------------------------------------------
 if ($action === 'publish_reel') {
-    $id = $body['id'] ?? '';
-    $reels = read_json($REELS_FILE, 'get_initial_reels');
-    $found = false;
-    $reelObj = null;
+    if (!$igConnected || empty($tokenRec['access_token']) || empty($tokenRec['ig_user_id'])) {
+        http_response_code(401);
+        echo json_encode([
+            'success' => false,
+            'error'   => 'Instagram account not connected with publishing permissions. Tap "Connect Instagram (Meta OAuth)" first.',
+        ]);
+        exit;
+    }
 
-    foreach ($reels as &$reel) {
-        if ($reel['id'] === $id) {
-            $reel['status'] = 'published';
-            $reel['published_at'] = date('c');
-            $reel['ig_media_id'] = $reel['ig_media_id'] ?? ('179' . rand(1000000000, 9999999999));
-            $reel['ig_permalink'] = $reel['ig_permalink'] ?? ('https://www.instagram.com/reel/WOV' . rand(100000, 999999) . '/');
-            $found = true;
-            $reelObj = $reel;
+    $id = $body['id'] ?? '';
+    $reels = read_json($REELS_FILE);
+    $targetIdx = -1;
+    foreach ($reels as $idx => $r) {
+        if (($r['id'] ?? '') === $id) {
+            $targetIdx = $idx;
             break;
         }
     }
 
-    if (!$found && !empty($body['title'])) {
-        $reelObj = [
-            'id' => 'reel_' . round(microtime(true) * 1000),
-            'handle' => $handle ?: 'creator',
-            'title' => $body['title'],
-            'caption' => $body['caption'] ?? '',
-            'pinned_comment' => $body['pinned_comment'] ?? '',
-            'video_url' => $body['video_url'] ?? '',
-            'thumbnail_url' => $body['thumbnail_url'] ?? '',
-            'campaign_name' => $body['campaign_name'] ?? 'Direct Publish',
-            'scheduled_time' => date('c'),
-            'status' => 'published',
-            'published_at' => date('c'),
-            'auto_dm_enabled' => isset($body['auto_dm_enabled']) ? (bool)$body['auto_dm_enabled'] : true,
-            'target_keyword' => strtoupper($body['target_keyword'] ?? 'LINK'),
-            'ig_media_id' => '179' . rand(1000000000, 9999999999),
-            'ig_permalink' => 'https://www.instagram.com/reel/WOV' . rand(100000, 999999) . '/',
-            'comments_count' => 0,
-            'dms_sent_count' => 0,
-            'created_at' => date('c')
-        ];
-        array_unshift($reels, $reelObj);
+    $title    = trim($body['title'] ?? ($targetIdx >= 0 ? ($reels[$targetIdx]['title'] ?? '') : 'Instagram Reel'));
+    $caption  = trim($body['caption'] ?? ($targetIdx >= 0 ? ($reels[$targetIdx]['caption'] ?? '') : ''));
+    $videoUrl = trim($body['video_url'] ?? ($targetIdx >= 0 ? ($reels[$targetIdx]['video_url'] ?? '') : ''));
+    $pinned   = trim($body['pinned_comment'] ?? ($targetIdx >= 0 ? ($reels[$targetIdx]['pinned_comment'] ?? '') : ''));
+
+    if (empty($videoUrl) || !preg_match('#^https?://#i', $videoUrl)) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'error'   => 'A valid public HTTPS video URL (.mp4) is required by Meta Graph API to publish an Instagram Reel.',
+        ]);
+        exit;
     }
 
+    $igUserId    = $tokenRec['ig_user_id'];
+    $accessToken = $tokenRec['access_token'];
+
+    // Step 1: Create Reel Media Container
+    $createRes = ig_http_post_form("https://graph.instagram.com/v21.0/{$igUserId}/media", [
+        'media_type'   => 'REELS',
+        'video_url'    => $videoUrl,
+        'caption'      => $caption,
+        'access_token' => $accessToken,
+    ]);
+
+    if ($createRes['code'] < 200 || $createRes['code'] >= 300 || empty($createRes['body']['id'])) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'error'   => $createRes['body']['error']['message'] ?? 'Meta Graph API rejected the Reel media container.',
+            'details' => $createRes['body'],
+        ]);
+        exit;
+    }
+
+    $creationId = $createRes['body']['id'];
+
+    // Step 2: Poll container status until FINISHED (up to 15 seconds)
+    $ready = false;
+    for ($attempt = 0; $attempt < 6; $attempt++) {
+        $statusRes = ig_http_get("https://graph.instagram.com/v21.0/{$creationId}?fields=status_code,status&access_token=" . urlencode($accessToken));
+        $sc = strtoupper($statusRes['body']['status_code'] ?? '');
+        if ($sc === 'FINISHED' || $sc === 'PUBLISHED') {
+            $ready = true;
+            break;
+        }
+        if ($sc === 'ERROR' || $sc === 'EXPIRED') {
+            http_response_code(400);
+            echo json_encode([
+                'success' => false,
+                'error'   => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $sc),
+            ]);
+            exit;
+        }
+        sleep(2);
+    }
+
+    // Step 3: Publish container
+    $pubRes = ig_http_post_form("https://graph.instagram.com/v21.0/{$igUserId}/media_publish", [
+        'creation_id'  => $creationId,
+        'access_token' => $accessToken,
+    ]);
+
+    if ($pubRes['code'] < 200 || $pubRes['code'] >= 300 || empty($pubRes['body']['id'])) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'error'   => $pubRes['body']['error']['message'] ?? ($ready ? 'Failed to publish Reel on Instagram.' : 'Video still processing on Meta servers; retry publishing shortly.'),
+            'details' => $pubRes['body'],
+        ]);
+        exit;
+    }
+
+    $igMediaId = $pubRes['body']['id'];
+
+    // Step 4: Fetch real permalink
+    $infoRes = ig_http_get("https://graph.instagram.com/v21.0/{$igMediaId}?fields=permalink,thumbnail_url&access_token=" . urlencode($accessToken));
+    $permalink = $infoRes['body']['permalink'] ?? '';
+    $thumbUrl  = $infoRes['body']['thumbnail_url'] ?? '';
+
+    // Step 5: Post real first comment if provided
+    if (!empty($pinned)) {
+        ig_http_post_form("https://graph.instagram.com/v21.0/{$igMediaId}/comments", [
+            'message'      => $pinned,
+            'access_token' => $accessToken,
+        ]);
+    }
+
+    $publishedReel = [
+        'id'              => $targetIdx >= 0 ? $reels[$targetIdx]['id'] : ('reel_' . round(microtime(true) * 1000)),
+        'handle'          => $handle,
+        'title'           => $title,
+        'caption'         => $caption,
+        'pinned_comment'  => $pinned,
+        'video_url'       => $videoUrl,
+        'thumbnail_url'   => $thumbUrl,
+        'campaign_name'   => trim($body['campaign_name'] ?? ''),
+        'scheduled_time'  => date('c'),
+        'published_at'    => date('c'),
+        'status'          => 'published',
+        'ig_media_id'     => $igMediaId,
+        'ig_permalink'    => $permalink,
+        'comments_count'  => 0,
+        'dms_sent_count'  => 0,
+        'source'          => 'meta_graph_api',
+    ];
+
+    if ($targetIdx >= 0) {
+        $reels[$targetIdx] = $publishedReel;
+    } else {
+        array_unshift($reels, $publishedReel);
+    }
     write_json($REELS_FILE, $reels);
-    echo json_encode(['success' => true, 'message' => 'Reel published to Instagram successfully!', 'reel' => $reelObj]);
+
+    echo json_encode([
+        'success' => true,
+        'message' => 'Reel published live to Instagram via Meta Graph API!',
+        'reel'    => $publishedReel,
+    ]);
     exit;
 }
 
 echo json_encode([
-    'service' => 'Wovzo Instagram Automation API',
-    'status' => 'online',
-    'version' => '2.0.0',
-    'endpoints' => ['get_automations', 'save_automation', 'delete_automation', 'toggle_automation', 'simulate_automation', 'get_logs', 'get_reels', 'schedule_reel', 'publish_reel']
+    'service'      => 'Wovzo Instagram Real Meta Graph API Engine',
+    'status'       => 'online',
+    'version'      => '3.0.0-real',
+    'ig_connected' => $igConnected,
 ]);
