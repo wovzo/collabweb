@@ -77,11 +77,14 @@ function write_json($path, $data) {
     return @file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX) !== false;
 }
 
-function ig_http_get($url) {
+function ig_http_get($url, $headers = []) {
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
     curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    if (!empty($headers)) {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    }
     $res = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
@@ -133,6 +136,42 @@ $raw_input = file_get_contents('php://input');
 $body = json_decode($raw_input, true) ?: [];
 $action = $_GET['action'] ?? $body['action'] ?? '';
 $handle = strtolower(ltrim(trim($_GET['handle'] ?? $body['handle'] ?? ''), '@'));
+
+// ------------------------------------------------------------------
+// 0. CORS-SAFE INSTAGRAM THUMBNAIL PROXY (For Flutter Web Canvas/IMG)
+// ------------------------------------------------------------------
+if ($action === 'thumb_proxy') {
+    $imgUrl = trim((string)($_GET['url'] ?? ''));
+    $host = strtolower((string)parse_url($imgUrl, PHP_URL_HOST));
+    $allowed = $host && (
+        substr($host, -17) === '.cdninstagram.com' ||
+        substr($host, -10) === '.fbcdn.net' ||
+        $host === 'cdninstagram.com' ||
+        $host === 'scontent.cdninstagram.com'
+    );
+    if (!$allowed) {
+        http_response_code(400);
+        exit('Invalid image host');
+    }
+    $ch = curl_init($imgUrl);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    $bin = curl_exec($ch);
+    $ct = curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: 'image/jpeg';
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code >= 200 && $code < 300 && $bin) {
+        header('Content-Type: ' . $ct);
+        header('Cross-Origin-Resource-Policy: cross-origin');
+        header('Cache-Control: public, max-age=3600');
+        echo $bin;
+        exit;
+    }
+    http_response_code(404);
+    exit;
+}
 
 // ------------------------------------------------------------------
 // 0A. META WEBHOOK VERIFICATION CHALLENGE (GET)
@@ -507,11 +546,15 @@ if ($action === 'get_reels') {
         $resolvedIds = [];
         if (!empty($igUserId)) $resolvedIds[] = $igUserId;
 
+        $bearerHeader = ['Authorization: Bearer ' . $accessToken];
+
         foreach ([
-            "https://graph.instagram.com/v21.0/me?fields=id,user_id,username&access_token=" . urlencode($accessToken),
-            "https://graph.instagram.com/me?fields=id,user_id,username&access_token=" . urlencode($accessToken),
-        ] as $meUrl) {
-            $meResp = ig_http_get($meUrl);
+            ["https://graph.instagram.com/v22.0/me?fields=user_id,username", $bearerHeader],
+            ["https://graph.instagram.com/v21.0/me?fields=user_id,username", $bearerHeader],
+            ["https://graph.instagram.com/v21.0/me?fields=id,user_id,username&access_token=" . urlencode($accessToken), []],
+            ["https://graph.instagram.com/me?fields=user_id,username&access_token=" . urlencode($accessToken), []],
+        ] as [$meUrl, $meHeaders]) {
+            $meResp = ig_http_get($meUrl, $meHeaders);
             $safePath = parse_url($meUrl, PHP_URL_HOST) . parse_url($meUrl, PHP_URL_PATH);
             $igDebug[] = "$safePath -> HTTP {$meResp['code']} " . ($meResp['body']['error']['message'] ?? ('id=' . ($meResp['body']['id'] ?? '') . ',uid=' . ($meResp['body']['user_id'] ?? '')));
             if ($meResp['code'] >= 200 && $meResp['code'] < 300) {
@@ -528,33 +571,39 @@ if ($action === 'get_reels') {
 
         $candidateUrls = [];
         foreach ($resolvedIds as $rid) {
-            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$rid}/media?" . http_build_query([
+            $candidateUrls[] = ["https://graph.instagram.com/v22.0/{$rid}/media?" . http_build_query([
+                'fields' => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
+                'limit'  => 25,
+            ]), $bearerHeader];
+            $candidateUrls[] = ["https://graph.instagram.com/v21.0/{$rid}/media?" . http_build_query([
                 'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
                 'limit'        => 25,
                 'access_token' => $accessToken,
-            ]);
-            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$rid}/media?" . http_build_query([
+            ]), []];
+            $candidateUrls[] = ["https://graph.instagram.com/v21.0/{$rid}/media?" . http_build_query([
                 'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
                 'limit'        => 25,
                 'access_token' => $accessToken,
-            ]);
-            $candidateUrls[] = "https://graph.facebook.com/v21.0/{$rid}/media?" . http_build_query([
+            ]), []];
+            $candidateUrls[] = ["https://graph.facebook.com/v21.0/{$rid}/media?" . http_build_query([
                 'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
                 'limit'        => 25,
                 'access_token' => $accessToken,
-            ]);
+            ]), []];
         }
-        $candidateUrls[] = "https://graph.instagram.com/v21.0/me?fields=" . urlencode('media.limit(25){id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count}') . "&access_token=" . urlencode($accessToken);
-        $candidateUrls[] = "https://graph.instagram.com/v21.0/me?fields=" . urlencode('media.limit(25){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp}') . "&access_token=" . urlencode($accessToken);
-        $candidateUrls[] = "https://graph.instagram.com/me/media?" . http_build_query([
-            'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
-            'limit'        => 25,
-            'access_token' => $accessToken,
-        ]);
+        $candidateUrls[] = ["https://graph.instagram.com/v22.0/me/media?" . http_build_query([
+            'fields' => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp',
+            'limit'  => 25,
+        ]), $bearerHeader];
+        $candidateUrls[] = ["https://graph.instagram.com/v21.0/me/media?" . http_build_query([
+            'fields' => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
+            'limit'  => 25,
+        ]), $bearerHeader];
+        $candidateUrls[] = ["https://graph.instagram.com/v21.0/me?fields=" . urlencode('media.limit(25){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp}') . "&access_token=" . urlencode($accessToken), []];
 
         $mediaItems = null;
-        foreach ($candidateUrls as $mediaUrl) {
-            $tryResp = ig_http_get($mediaUrl);
+        foreach ($candidateUrls as [$mediaUrl, $mHeaders]) {
+            $tryResp = ig_http_get($mediaUrl, $mHeaders);
             $safePath = parse_url($mediaUrl, PHP_URL_HOST) . parse_url($mediaUrl, PHP_URL_PATH);
             $errMsg = $tryResp['body']['error']['message'] ?? '';
             $igDebug[] = "$safePath -> HTTP {$tryResp['code']} $errMsg";
