@@ -10,6 +10,8 @@
  */
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -25,12 +27,47 @@ $LOGS_FILE         = $DATA_DIR . '/.instagram_automation_logs.json';
 $REELS_FILE        = $DATA_DIR . '/.instagram_scheduled_reels.json';
 $TOKENS_FILE       = $DATA_DIR . '/.ig_tokens.json';
 
+function is_legacy_demo_record($item) {
+    if (!is_array($item)) return false;
+    $id = (string)($item['id'] ?? '');
+    $handle = strtolower((string)($item['handle'] ?? ''));
+    $thumb = (string)($item['thumbnail_url'] ?? '');
+    $caption = (string)($item['caption'] ?? '');
+    $commenter = strtolower((string)($item['commenter_username'] ?? ''));
+    $dmTemplate = (string)($item['dm_template'] ?? '');
+    $source = strtolower((string)($item['source'] ?? ''));
+
+    if ($source === 'demo') return true;
+    if (in_array($id, ['auto_1', 'auto_2', 'auto_3'], true) && (strpos($dmTemplate, 'asraftalk') !== false || $handle === 'asraftalk')) {
+        return true;
+    }
+    if (in_array($id, ['reel_1', 'reel_2', 'reel_3', 'reel_4'], true) && (strpos($thumb, 'images.unsplash.com') !== false || strpos($caption, 'DCXYZ123') !== false || strpos($caption, 'DCGLOW99') !== false || strpos($caption, 'DCBOAT55') !== false)) {
+        return true;
+    }
+    if (in_array($id, ['log_1', 'log_2', 'log_3', 'log_4'], true) && in_array($commenter, ['sneha_styles', 'karthik_vlog', 'priya.sharma99', 'urban_fitwear'], true)) {
+        return true;
+    }
+    return false;
+}
+
 function read_json($path) {
     if (file_exists($path)) {
         $content = @file_get_contents($path);
         if ($content) {
             $decoded = json_decode($content, true);
-            if (is_array($decoded)) return $decoded;
+            if (is_array($decoded)) {
+                $isAssoc = array_keys($decoded) !== range(0, count($decoded) - 1);
+                if (!$isAssoc && !empty($decoded)) {
+                    $cleaned = array_values(array_filter($decoded, function($item) {
+                        return !is_legacy_demo_record($item);
+                    }));
+                    if (count($cleaned) !== count($decoded)) {
+                        write_json($path, $cleaned);
+                    }
+                    return $cleaned;
+                }
+                return $decoded;
+            }
         }
     }
     return [];

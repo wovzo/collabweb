@@ -50,20 +50,55 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_REMOTE_DIR: ${{ steps.ftp_dir.outputs.server_dir }}
         run: |
+          TARGET_DIR=""
+          for CANDIDATE in "$FTP_REMOTE_DIR" "/public_html/collab/" "/collab/" "/"; do
+            [ -z "$CANDIDATE" ] && continue
+            LIST_OUT=$(lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; set net:timeout 15; set net:max-retries 2; cls -1 \"$CANDIDATE\"; quit" 2>/dev/null || true)
+            if echo "$LIST_OUT" | grep -qxE '(.*/)?verify_bio\.php'; then
+              TARGET_DIR="$CANDIDATE"
+              echo "Detected live web directory on FTP server: $TARGET_DIR"
+              break
+            fi
+          done
+          if [ -z "$TARGET_DIR" ]; then
+            TARGET_DIR="$FTP_REMOTE_DIR"
+            echo "Warning: verify_bio.php not found in candidates, falling back to $TARGET_DIR"
+            lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; cls -la /; quit" || true
+          fi
+
           lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<EOF
           set ftp:ssl-allow no
           set ftp:passive-mode true
           set net:timeout 20
           set net:max-retries 3
           set cmd:fail-exit yes
-          mkdir -p -f "$FTP_REMOTE_DIR"
-          mirror -R --parallel=2 --verbose \
+          mkdir -p -f "$TARGET_DIR"
+          mirror -R --ignore-time --parallel=2 --verbose \
             --exclude-glob ".git*" \
             --exclude-glob ".DS_Store" \
             --exclude-glob ".users_registry.json" \
             --exclude-glob ".wovzo_*.json" \
             --exclude-glob ".instagram_*.json" \
             --exclude-glob ".verification_challenges.json" \
-            ./out/ "$FTP_REMOTE_DIR"
+            ./out/ "$TARGET_DIR"
+          cd "$TARGET_DIR"
+          put ./out/verify_bio.php
+          put ./out/wovzo_api.php
+          put ./out/instagram_automation.php
+          put ./out/.htaccess
+          put ./out/wovzo-collab.apk
+          mkdir -p -f "${TARGET_DIR}auth/instagram/callback"
+          cd "${TARGET_DIR}auth/instagram/callback"
+          put ./out/auth/instagram/callback/index.php
           quit
           EOF
+
+      - name: Verify Live Deployment
+        run: |
+          sleep 2
+          RESP=$(curl -fsS "https://wovzo.com/collab/instagram_automation.php?action=get_overview&_cb=$(date +%s)")
+          echo "Live instagram_automation.php: $RESP"
+          echo "$RESP" | grep -q '"version":"3.0.0-real"'
+          AUTH_HEADERS=$(curl -sI "https://wovzo.com/collab/verify_bio.php?action=auth_ig_automation&handle=wovzo_check&_cb=$(date +%s)")
+          echo "$AUTH_HEADERS"
+          echo "$AUTH_HEADERS" | grep -qi "location: https://www.instagram.com/oauth/authorize"

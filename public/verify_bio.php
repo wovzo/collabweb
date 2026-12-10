@@ -1,5 +1,7 @@
 <?php
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -45,7 +47,8 @@ function saveChallenges($file, $data) {
 if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
     $metaClientId = META_CLIENT_ID;
     $metaRedirectUri = 'https://wovzo.com/collab/auth/instagram/callback';
-    $mode = ($action === 'auth_ig_automation') ? 'automation' : 'signup';
+    $requestedMode = strtolower(isset($_GET['mode']) ? $_GET['mode'] : ($postData['mode'] ?? ''));
+    $mode = ($action === 'auth_ig_automation' || $requestedMode === 'automation') ? 'automation' : 'signup';
     
     $stateObj = [
         'challengeId' => $challengeId,
