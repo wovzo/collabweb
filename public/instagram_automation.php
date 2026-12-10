@@ -134,6 +134,44 @@ function find_token_for_media($tokensFile, $rules, $mediaId) {
     return null;
 }
 
+function maybe_upgrade_ig_token($tokensFile, $tokenRec) {
+    if (empty($tokenRec['access_token']) || empty($tokenRec['handle'])) return $tokenRec;
+    $expTs = !empty($tokenRec['expires_at']) ? strtotime($tokenRec['expires_at']) : 0;
+    // Upgrade short-lived tokens (< 24h left) to 60-day long-lived token & ensure webhook subscription
+    if ($expTs > 0 && ($expTs - time()) < 86400) {
+        $exResp = ig_http_get("https://graph.instagram.com/access_token?" . http_build_query([
+            'grant_type'    => 'ig_exchange_token',
+            'client_secret' => '74b2d417e51cc05df3f0de3a6a594d3d',
+            'access_token'  => $tokenRec['access_token'],
+        ]));
+        $newTok = $exResp['body']['access_token'] ?? $tokenRec['access_token'];
+        $expIn  = (int)($exResp['body']['expires_in'] ?? 0);
+        if (!empty($exResp['body']['access_token']) && $expIn > 86400) {
+            $meResp = ig_http_get("https://graph.instagram.com/v21.0/me?fields=id,user_id,username", ['Authorization: Bearer ' . $newTok]);
+            $tokens = read_json($tokensFile);
+            $h = strtolower($tokenRec['handle']);
+            $updated = [
+                'handle'       => $h,
+                'ig_user_id'   => (string)($meResp['body']['user_id'] ?? $tokenRec['ig_user_id'] ?? ''),
+                'access_token' => $newTok,
+                'expires_at'   => date('c', time() + $expIn),
+                'connected_at' => $tokenRec['connected_at'] ?? date('c'),
+            ];
+            $tokens[$h] = $updated;
+            if (!empty($updated['ig_user_id'])) $tokens['id:' . $updated['ig_user_id']] = $updated;
+            if (!empty($meResp['body']['id'])) $tokens['id:' . $meResp['body']['id']] = $updated;
+            write_json($tokensFile, $tokens);
+
+            ig_http_post_form("https://graph.instagram.com/v21.0/me/subscribed_apps", [
+                'subscribed_fields' => 'comments,messages',
+                'access_token'      => $newTok,
+            ]);
+            return $updated;
+        }
+    }
+    return $tokenRec;
+}
+
 function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, $sourceTag = 'meta_webhook_live') {
     if (empty($commentId) || empty($commentText)) return false;
 
@@ -336,17 +374,26 @@ if (isset($_GET['hub_mode']) && $_GET['hub_mode'] === 'subscribe' && isset($_GET
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instagram' && !empty($body['entry'])) {
     $rules = read_json($AUTOMATIONS_FILE);
     $logs  = read_json($LOGS_FILE);
+    $whDebugFile = $DATA_DIR . '/.instagram_webhook_debug.json';
+    $whLogs = read_json($whDebugFile);
 
     foreach ($body['entry'] as $entry) {
         $entryIgId = (string)($entry['id'] ?? '');
         $changes = $entry['changes'] ?? [];
         foreach ($changes as $change) {
-            if (($change['field'] ?? '') !== 'comments') continue;
-            $val         = $change['value'] ?? [];
-            $commentId   = (string)($val['id'] ?? '');
+            $field = (string)($change['field'] ?? '');
+            $val   = $change['value'] ?? [];
+            $mediaId = (string)($val['media']['id'] ?? '');
+            array_unshift($whLogs, [
+                'received_at' => date('c'),
+                'entry_id'    => $entryIgId,
+                'field'       => $field,
+                'media_id'    => $mediaId,
+            ]);
+            if ($field !== 'comments' && $field !== 'live_comments') continue;
+            $commentId   = (string)($val['id'] ?? $val['comment_id'] ?? '');
             $commentText = trim((string)($val['text'] ?? ''));
-            $commenter   = (string)($val['from']['username'] ?? '');
-            $mediaId     = (string)($val['media']['id'] ?? '');
+            $commenter   = (string)($val['from']['username'] ?? $val['username'] ?? '');
             if (empty($commentId) || empty($commentText)) continue;
 
             // Find token for this IG Business/Creator account
@@ -361,6 +408,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
         }
     }
 
+    if (count($whLogs) > 20) $whLogs = array_slice($whLogs, 0, 20);
+    write_json($whDebugFile, $whLogs);
     if (count($logs) > 200) $logs = array_slice($logs, 0, 200);
     write_json($AUTOMATIONS_FILE, $rules);
     write_json($LOGS_FILE, $logs);
@@ -589,65 +638,83 @@ if ($action === 'simulate_automation') {
 // 6A. SCAN LIVE COMMENTS ON TARGET REELS & TRIGGER REAL REPLY + DM
 // ------------------------------------------------------------------
 if ($action === 'scan_comments') {
-    if (!$igConnected || empty($tokenRec['access_token'])) {
-        echo json_encode(['success' => false, 'error' => 'Instagram not connected', 'triggered' => 0]);
-        exit;
-    }
-
-    $accessToken = $tokenRec['access_token'];
-    $igUserId = (string)($tokenRec['ig_user_id'] ?? '');
     $rules = read_json($AUTOMATIONS_FILE);
     $logs  = read_json($LOGS_FILE);
+    $tokensMap = read_json($TOKENS_FILE);
 
-    $mediaIds = [];
-    $hasAllRule = false;
-    foreach ($rules as $r) {
-        if (empty($r['is_active']) || strtolower($r['handle'] ?? '') !== $handle) continue;
-        $rm = (string)($r['target_media_id'] ?? 'ALL');
-        if ($rm === 'ALL' || $rm === '') {
-            $hasAllRule = true;
-        } elseif (ctype_digit($rm)) {
-            $mediaIds[] = $rm;
+    $targetHandles = [];
+    if ($handle === 'all' || $handle === '') {
+        foreach ($tokensMap as $k => $rec) {
+            if (strpos($k, 'id:') === 0 || empty($rec['access_token']) || empty($rec['handle'])) continue;
+            $targetHandles[] = strtolower($rec['handle']);
         }
-    }
-
-    if ($hasAllRule) {
-        $mResp = ig_http_get(
-            "https://graph.instagram.com/v21.0/me/media?fields=id&limit=5",
-            ['Authorization: Bearer ' . $accessToken]
-        );
-        if (!empty($mResp['body']['data'])) {
-            foreach ($mResp['body']['data'] as $m) {
-                if (!empty($m['id'])) $mediaIds[] = (string)$m['id'];
-            }
+        $targetHandles = array_values(array_unique($targetHandles));
+    } else {
+        if (!$igConnected || empty($tokenRec['access_token'])) {
+            echo json_encode(['success' => false, 'error' => 'Instagram not connected', 'triggered' => 0]);
+            exit;
         }
+        $targetHandles = [$handle];
     }
-    $mediaIds = array_values(array_unique(array_filter($mediaIds)));
 
     $triggered = 0;
     $commentsSeen = 0;
+    $scannedMediaTotal = 0;
     $scanErrors = [];
 
-    foreach ($mediaIds as $mId) {
-        $cResp = ig_http_get(
-            "https://graph.instagram.com/v21.0/{$mId}/comments?" . http_build_query([
-                'fields' => 'id,text,username,from,timestamp',
-                'limit'  => 25,
-            ]),
-            ['Authorization: Bearer ' . $accessToken]
-        );
-        if ($cResp['code'] < 200 || $cResp['code'] >= 300) {
-            $scanErrors[] = "media $mId: " . ($cResp['body']['error']['message'] ?? "HTTP {$cResp['code']}");
-            continue;
+    foreach ($targetHandles as $curHandle) {
+        $curTokenRec = maybe_upgrade_ig_token($TOKENS_FILE, get_ig_token_record($TOKENS_FILE, $curHandle));
+        if (!$curTokenRec || empty($curTokenRec['access_token'])) continue;
+        $accessToken = $curTokenRec['access_token'];
+        $igUserId = (string)($curTokenRec['ig_user_id'] ?? '');
+
+        $mediaIds = [];
+        $hasAllRule = false;
+        foreach ($rules as $r) {
+            if (empty($r['is_active']) || strtolower($r['handle'] ?? '') !== $curHandle) continue;
+            $rm = (string)($r['target_media_id'] ?? 'ALL');
+            if ($rm === 'ALL' || $rm === '') {
+                $hasAllRule = true;
+            } elseif (ctype_digit($rm)) {
+                $mediaIds[] = $rm;
+            }
         }
-        $comments = $cResp['body']['data'] ?? [];
-        foreach ($comments as $c) {
-            $commentsSeen++;
-            $cId = (string)($c['id'] ?? '');
-            $cText = trim((string)($c['text'] ?? ''));
-            $cUser = (string)($c['username'] ?? $c['from']['username'] ?? '');
-            if (process_instagram_comment($rules, $logs, $tokenRec, $handle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync')) {
-                $triggered++;
+
+        if ($hasAllRule) {
+            $mResp = ig_http_get(
+                "https://graph.instagram.com/v21.0/me/media?fields=id&limit=5",
+                ['Authorization: Bearer ' . $accessToken]
+            );
+            if (!empty($mResp['body']['data'])) {
+                foreach ($mResp['body']['data'] as $m) {
+                    if (!empty($m['id'])) $mediaIds[] = (string)$m['id'];
+                }
+            }
+        }
+        $mediaIds = array_values(array_unique(array_filter($mediaIds)));
+        $scannedMediaTotal += count($mediaIds);
+
+        foreach ($mediaIds as $mId) {
+            $cResp = ig_http_get(
+                "https://graph.instagram.com/v21.0/{$mId}/comments?" . http_build_query([
+                    'fields' => 'id,text,username,from,timestamp',
+                    'limit'  => 25,
+                ]),
+                ['Authorization: Bearer ' . $accessToken]
+            );
+            if ($cResp['code'] < 200 || $cResp['code'] >= 300) {
+                $scanErrors[] = "media $mId: " . ($cResp['body']['error']['message'] ?? "HTTP {$cResp['code']}");
+                continue;
+            }
+            $comments = $cResp['body']['data'] ?? [];
+            foreach ($comments as $c) {
+                $commentsSeen++;
+                $cId = (string)($c['id'] ?? '');
+                $cText = trim((string)($c['text'] ?? ''));
+                $cUser = (string)($c['username'] ?? $c['from']['username'] ?? '');
+                if (process_instagram_comment($rules, $logs, $curTokenRec, $curHandle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync')) {
+                    $triggered++;
+                }
             }
         }
     }
@@ -658,13 +725,15 @@ if ($action === 'scan_comments') {
         write_json($LOGS_FILE, $logs);
     }
 
-    $filteredLogs = array_values(array_filter($logs, function($l) use ($handle) {
-        return strtolower($l['handle'] ?? '') === $handle;
-    }));
+    $filteredLogs = ($handle === 'all' || $handle === '')
+        ? $logs
+        : array_values(array_filter($logs, function($l) use ($handle) {
+            return strtolower($l['handle'] ?? '') === $handle;
+        }));
 
     echo json_encode([
         'success'       => true,
-        'scanned_media' => count($mediaIds),
+        'scanned_media' => $scannedMediaTotal,
         'comments_seen' => $commentsSeen,
         'triggered'     => $triggered,
         'errors'        => $scanErrors,
