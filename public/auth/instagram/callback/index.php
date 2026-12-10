@@ -69,6 +69,11 @@ $challengeId = $state['challengeId'] ?? '';
 $platform = $state['platform'] ?? 'instagram';
 $authMode = $state['mode'] ?? 'signup';
 $authSource = strtolower($state['source'] ?? '');
+$rawReturnUrl = trim((string)($state['return_url'] ?? ''));
+$safeReturnUrl = '';
+if (!empty($rawReturnUrl) && preg_match('#^https?://(localhost|127\.0\.0\.1|192\.168\.[0-9.]+|wovzo\.com)(:[0-9]+)?(/.*)?$#i', $rawReturnUrl)) {
+    $safeReturnUrl = $rawReturnUrl;
+}
 
 $authenticatedUsername = null;
 $platformAccountId = null;
@@ -310,15 +315,15 @@ if (!empty($accessToken)) {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Ownership Verified! | Wovzo Collab</title>
+  <title>Instagram Connected | Wovzo Collab</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #0F172A; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; color: #FFFFFF; }
-    .card { background: #1E293B; border: 1px solid #334155; border-radius: 20px; max-width: 420px; width: 100%; padding: 36px 28px; text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
-    .badge { width: 64px; height: 64px; border-radius: 50%; background: #10B981; display: flex; align-items: center; justify-content: center; color: white; margin: 0 auto 20px; box-shadow: 0 0 30px rgba(16,185,129,0.4); }
-    h2 { font-size: 22px; font-weight: 800; margin-bottom: 8px; }
-    p { font-size: 13.5px; color: #94A3B8; line-height: 1.5; margin-bottom: 24px; }
-    .user-pill { background: #0F172A; border: 1px solid #334155; padding: 10px 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #10B981; margin-bottom: 24px; }
+    body { background: #F8FAFC; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; color: #111827; }
+    .card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 20px; max-width: 420px; width: 100%; padding: 36px 28px; text-align: center; box-shadow: 0 12px 32px rgba(15,23,42,0.08); }
+    .badge { width: 64px; height: 64px; border-radius: 50%; background: #10B981; display: flex; align-items: center; justify-content: center; color: white; margin: 0 auto 20px; box-shadow: 0 8px 24px rgba(16,185,129,0.28); }
+    h2 { font-size: 22px; font-weight: 800; margin-bottom: 8px; color: #111827; }
+    p { font-size: 13.5px; color: #475569; line-height: 1.5; margin-bottom: 20px; }
+    .user-pill { background: #ECFDF5; border: 1px solid #A7F3D0; padding: 9px 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #059669; margin-bottom: 20px; }
     .btn { width: 100%; padding: 14px; background: #FF6A00; color: white; border: none; border-radius: 12px; font-size: 14px; font-weight: 700; cursor: pointer; }
   </style>
 </head>
@@ -338,15 +343,21 @@ if (!empty($accessToken)) {
     </div>
 
     <?php if ($authMode === 'automation'): ?>
-      <?php $deepLinkUrl = 'wovzocollab://ig-connected?handle=' . urlencode($authenticatedUsername); ?>
-      <div style="background:#0F172A;border:1px solid #334155;border-radius:16px;padding:22px 18px;text-align:center;">
-        <p style="font-size:13px;color:#CBD5E1;margin-bottom:16px;line-height:1.5;">
-          Your live Reels, Comment Replies, and Instant Auto-DM permissions are now active on Wovzo Studio.
+      <?php
+        $deepLinkUrl = 'wovzocollab://ig-connected?handle=' . urlencode($authenticatedUsername);
+        $androidIntentUrl = 'intent://ig-connected?handle=' . urlencode($authenticatedUsername) . '#Intent;scheme=wovzocollab;package=com.wovzo.collab;end';
+        $primaryTarget = ($authSource === 'web' && !empty($safeReturnUrl)) ? $safeReturnUrl : $deepLinkUrl;
+        $isAndroid = (stripos($_SERVER['HTTP_USER_AGENT'] ?? '', 'Android') !== false);
+        $appHref = ($authSource !== 'web' && $isAndroid) ? $androidIntentUrl : $primaryTarget;
+      ?>
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:16px;padding:20px 16px;text-align:center;">
+        <p style="font-size:13px;color:#475569;margin-bottom:16px;line-height:1.5;">
+          Your live Reels, Comment Replies, and Instant Auto-DM permissions are saved on Wovzo Studio.
         </p>
-        <a id="returnToAppLink" href="<?= htmlspecialchars($deepLinkUrl) ?>" class="btn" style="display:block;text-decoration:none;background:#10B981;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;margin-bottom:10px;">
-          Return to Wovzo App &rarr;
+        <a id="returnToAppLink" href="<?= htmlspecialchars($appHref) ?>" class="btn" style="display:block;text-decoration:none;background:#10B981;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;margin-bottom:10px;">
+          <?= ($authSource === 'web' && !empty($safeReturnUrl)) ? 'Return to Wovzo Studio &rarr;' : 'Open Wovzo App &rarr;' ?>
         </a>
-        <button onclick="tryCloseTab()" class="btn" style="background:#334155;color:#E2E8F0;font-size:12.5px;padding:10px;font-weight:600;cursor:pointer;">
+        <button onclick="tryCloseTab()" class="btn" style="background:#E2E8F0;color:#1E293B;font-size:12.5px;padding:10px;font-weight:600;cursor:pointer;">
           Done (Close Browser Tab)
         </button>
       </div>
@@ -354,17 +365,26 @@ if (!empty($accessToken)) {
         function tryCloseTab() {
           try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ type: 'WOVZO_IG_AUTOMATION_CONNECTED', handle: <?= json_encode($authenticatedUsername) ?> }, '*'); } } catch (_) {}
           try { window.close(); } catch (_) {}
+          <?php if (!empty($safeReturnUrl)): ?>
+          window.location.replace(<?= json_encode($safeReturnUrl) ?>);
+          <?php endif; ?>
         }
         (function autoReturn() {
           var src = <?= json_encode($authSource) ?>;
-          var isMobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+          var returnUrl = <?= json_encode($safeReturnUrl) ?>;
+          var deepLink = <?= json_encode($appHref) ?>;
           try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ type: 'WOVZO_IG_AUTOMATION_CONNECTED', handle: <?= json_encode($authenticatedUsername) ?> }, '*'); } } catch (_) {}
-          if (src === 'app' || (src !== 'web' && isMobileUa)) {
+          if (src === 'web') {
             setTimeout(function() {
-              window.location.href = <?= json_encode($deepLinkUrl) ?>;
-            }, 500);
-          } else if (src === 'web') {
-            setTimeout(function() { try { window.close(); } catch (_) {} }, 900);
+              try { window.close(); } catch (_) {}
+              if (returnUrl) {
+                setTimeout(function() { window.location.replace(returnUrl); }, 350);
+              }
+            }, 450);
+          } else if (src === 'app') {
+            setTimeout(function() {
+              window.location.href = deepLink;
+            }, 400);
           }
         })();
       </script>

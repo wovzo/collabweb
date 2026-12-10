@@ -50,6 +50,7 @@ if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
     $requestedMode = strtolower(isset($_GET['mode']) ? $_GET['mode'] : ($postData['mode'] ?? ''));
     $mode = ($action === 'auth_ig_automation' || $requestedMode === 'automation') ? 'automation' : 'signup';
     $source = strtolower(isset($_GET['source']) ? $_GET['source'] : ($postData['source'] ?? ''));
+    $returnUrl = trim(isset($_GET['return_url']) ? $_GET['return_url'] : ($postData['return_url'] ?? ''));
     
     $stateObj = [
         'challengeId' => $challengeId,
@@ -58,6 +59,7 @@ if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
         'accountType' => $accountType,
         'mode' => $mode,
         'source' => $source,
+        'return_url' => $returnUrl,
         'ts' => time()
     ];
     $stateStr = rtrim(strtr(base64_encode(json_encode($stateObj)), '+/', '-_'), '=');
