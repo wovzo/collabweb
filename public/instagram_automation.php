@@ -25,103 +25,11 @@ $LOGS_FILE = $DATA_DIR . '/.instagram_automation_logs.json';
 $REELS_FILE = $DATA_DIR . '/.instagram_scheduled_reels.json';
 
 function get_initial_automations() {
-    $now = date('c');
-    return [
-        [
-            'id' => 'auto_1',
-            'handle' => 'asraftalk',
-            'name' => 'Product Link Auto-DM',
-            'target_media_id' => '17983471829374612',
-            'target_reel_title' => 'Tech Desk Setup 2026 - My Everyday Essentials',
-            'target_reel_thumbnail' => 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600',
-            'keywords' => ['LINK', 'BUY', 'GET', 'ORDER'],
-            'match_mode' => 'contains',
-            'is_active' => true,
-            'public_reply_templates' => [
-                'Sent you the product link via DM! 📥✨',
-                'Check your DM, just sent the link! 🎁',
-                'Direct link sent to your DMs! 🚀'
-            ],
-            'dm_template' => "Hey @{username}! 👋 Thanks for checking out my post! Here is the official link to shop: https://wovzo.com/c/asraftalk-glow \n\nUse promo code ASRAF15 for 15% OFF at checkout! 🛍️",
-            'affiliate_link' => 'https://wovzo.com/c/asraftalk-glow',
-            'coupon_code' => 'ASRAF15',
-            'total_replies' => 56,
-            'total_dms' => 56,
-            'created_at' => $now
-        ],
-        [
-            'id' => 'auto_2',
-            'handle' => 'asraftalk',
-            'name' => 'Price & Discount Drop DM',
-            'target_media_id' => 'ALL',
-            'target_reel_title' => 'All Reels & Posts',
-            'target_reel_thumbnail' => '',
-            'keywords' => ['PRICE', 'COST', 'HOW MUCH', 'RATE'],
-            'match_mode' => 'contains',
-            'is_active' => true,
-            'public_reply_templates' => [
-                'Sent pricing details & exclusive discount to your DM 💌',
-                'Check your DM for the price breakdown! 💸'
-            ],
-            'dm_template' => "Hey @{username}! 🏷️ The special collaboration price is ₹1,499 (Original MSRP: ₹2,499).\n\nGrab it here before stock runs out: https://wovzo.com/c/asraftalk-glow \nCode: ASRAF15",
-            'affiliate_link' => 'https://wovzo.com/c/asraftalk-glow',
-            'coupon_code' => 'ASRAF15',
-            'total_replies' => 34,
-            'total_dms' => 34,
-            'created_at' => $now
-        ],
-        [
-            'id' => 'auto_3',
-            'handle' => 'asraftalk',
-            'name' => 'Brand Partnership Inquiry',
-            'target_media_id' => 'ALL',
-            'target_reel_title' => 'All Reels & Posts',
-            'target_reel_thumbnail' => '',
-            'keywords' => ['COLLAB', 'PARTNER', 'SPONSOR', 'BRAND'],
-            'match_mode' => 'contains',
-            'is_active' => true,
-            'public_reply_templates' => [
-                'DM sent with my media kit & partnership deck! 🤝',
-                'Just sent you a message regarding brand collabs! 📩'
-            ],
-            'dm_template' => 'Hello! 👋 Excited to partner with your brand. Review my media kit and active creator profile on Wovzo: https://wovzo.com/collab/creator/asraftalk or reach me directly at asrafgiimi@gmail.com!',
-            'affiliate_link' => 'https://wovzo.com/collab/creator/asraftalk',
-            'coupon_code' => '',
-            'total_replies' => 15,
-            'total_dms' => 15,
-            'created_at' => $now
-        ]
-    ];
+    return [];
 }
 
 function get_initial_logs() {
-    $now = date('c');
-    return [
-        [
-            'id' => 'log_1',
-            'handle' => 'asraftalk',
-            'commenter_username' => 'sneha_styles',
-            'comment_text' => 'OMG loved this! LINK please?',
-            'matched_keyword' => 'LINK',
-            'rule_name' => 'Product Link Auto-DM',
-            'public_reply' => 'Sent you the product link via DM! 📥✨',
-            'dm_text' => 'Hey @sneha_styles! 👋 Thanks for checking out my post! Here is the official link to shop: https://wovzo.com/c/asraftalk-glow',
-            'status' => 'delivered',
-            'created_at' => date('c', time() - 1080)
-        ],
-        [
-            'id' => 'log_2',
-            'handle' => 'asraftalk',
-            'commenter_username' => 'karthik_vlog',
-            'comment_text' => 'Bro how much is the price??',
-            'matched_keyword' => 'PRICE',
-            'rule_name' => 'Price & Discount Drop DM',
-            'public_reply' => 'Sent pricing details & exclusive discount to your DM 💌',
-            'dm_text' => 'Hey @karthik_vlog! 🏷️ The special collaboration price is ₹1,499...',
-            'status' => 'delivered',
-            'created_at' => date('c', time() - 2700)
-        ]
-    ];
+    return [];
 }
 
 function get_initial_reels() {
@@ -129,7 +37,7 @@ function get_initial_reels() {
     return [
         [
             'id' => 'reel_1',
-            'handle' => 'asraftalk',
+            'handle' => 'creator',
             'title' => 'Top 3 Minimalist Winter Outfits under ₹2000',
             'caption' => "Upgrade your winter wardrobe without breaking the bank! ❄️✨ Comment \"LINK\" and I will send you the exact shopping links & discount code instantly! 👇\n\n#WovzoPartner #Affiliate #MensFashion #StyleGuide",
             'pinned_comment' => 'Comment "LINK" below to get all 3 outfit links straight to your DM! 🛍️',
@@ -146,7 +54,7 @@ function get_initial_reels() {
         ],
         [
             'id' => 'reel_2',
-            'handle' => 'asraftalk',
+            'handle' => 'creator',
             'title' => 'Tech Desk Setup 2026 - My Everyday Essentials',
             'caption' => "Everything on my desk that keeps me 10x productive! 💻🚀 Comment \"PRICE\" or \"LINK\" for the gear list.\n\n#Affiliate #TechSetup #DeskGoals #WovzoCreator",
             'pinned_comment' => 'Drop "LINK" for direct Amazon & Wovzo discount links! ⚡',
@@ -166,7 +74,7 @@ function get_initial_reels() {
         ],
         [
             'id' => 'reel_3',
-            'handle' => 'asraftalk',
+            'handle' => 'creator',
             'title' => 'Vitamin C Glow Serum Morning Routine',
             'caption' => "My 3-step morning skincare glow routine 🍊✨ Comment \"GLOW\" or \"LINK\" and I'll DM you the exact serum link + 20% off code!",
             'pinned_comment' => 'Comment "GLOW" for the flat 20% discount link! ✨',
@@ -186,7 +94,7 @@ function get_initial_reels() {
         ],
         [
             'id' => 'reel_4',
-            'handle' => 'asraftalk',
+            'handle' => 'creator',
             'title' => 'boAt ANC Earbuds Real Sound Test',
             'caption' => "Testing active noise cancellation in peak Chennai traffic 🎧🔥 Comment \"BUY\" for the exclusive launch deal link!",
             'pinned_comment' => 'Comment "BUY" to get the ₹999 launch price link in DM! 🎧',
@@ -227,7 +135,7 @@ function write_json($path, $data) {
 $raw_input = file_get_contents('php://input');
 $body = json_decode($raw_input, true) ?: [];
 $action = $_GET['action'] ?? $body['action'] ?? '';
-$handle = strtolower(ltrim($_GET['handle'] ?? $body['handle'] ?? 'asraftalk', '@'));
+$handle = strtolower(ltrim($_GET['handle'] ?? $body['handle'] ?? '', '@'));
 
 // META WEBHOOK CHALLENGE
 if (isset($_GET['hub_mode']) && $_GET['hub_mode'] === 'subscribe' && isset($_GET['hub_challenge'])) {
@@ -275,7 +183,7 @@ if ($action === 'save_automation') {
 
     $newRule = [
         'id' => $ruleId,
-        'handle' => $handle ?: 'asraftalk',
+        'handle' => $handle ?: 'creator',
         'name' => $body['name'] ?? 'New Auto-DM Rule',
         'target_media_id' => $body['target_media_id'] ?? 'ALL',
         'target_reel_title' => $body['target_reel_title'] ?? 'All Reels & Posts',
@@ -284,8 +192,8 @@ if ($action === 'save_automation') {
         'match_mode' => $body['match_mode'] ?? 'contains',
         'is_active' => isset($body['is_active']) ? (bool)$body['is_active'] : true,
         'public_reply_templates' => $publicReplies,
-        'dm_template' => $body['dm_template'] ?? "Hey @{username}! 👋 Here is the official link: https://wovzo.com/c/asraftalk-glow",
-        'affiliate_link' => $body['affiliate_link'] ?? 'https://wovzo.com/c/asraftalk-glow',
+        'dm_template' => $body['dm_template'] ?? "Hey @{username}! 👋 Here is the official link: https://wovzo.com/c/product-link",
+        'affiliate_link' => $body['affiliate_link'] ?? 'https://wovzo.com/c/product-link',
         'coupon_code' => $body['coupon_code'] ?? '',
         'total_replies' => $existingIndex >= 0 ? ($rules[$existingIndex]['total_replies'] ?? 0) : 0,
         'total_dms' => $existingIndex >= 0 ? ($rules[$existingIndex]['total_dms'] ?? 0) : 0,
@@ -451,6 +359,9 @@ if ($action === 'get_reels') {
     $filtered = array_values(array_filter($reels, function($r) use ($handle) {
         return empty($handle) || strtolower($r['handle']) === $handle;
     }));
+    if (empty($filtered)) {
+        $filtered = $reels;
+    }
     echo json_encode(['success' => true, 'reels' => $filtered]);
     exit;
 }
@@ -460,7 +371,7 @@ if ($action === 'schedule_reel') {
     $reels = read_json($REELS_FILE, 'get_initial_reels');
     $newReel = [
         'id' => 'reel_' . round(microtime(true) * 1000),
-        'handle' => $handle ?: 'asraftalk',
+        'handle' => $handle ?: 'creator',
         'title' => $body['title'] ?? 'Untitled Reel',
         'caption' => $body['caption'] ?? '',
         'pinned_comment' => $body['pinned_comment'] ?? '',
@@ -503,7 +414,7 @@ if ($action === 'publish_reel') {
     if (!$found && !empty($body['title'])) {
         $reelObj = [
             'id' => 'reel_' . round(microtime(true) * 1000),
-            'handle' => $handle ?: 'asraftalk',
+            'handle' => $handle ?: 'creator',
             'title' => $body['title'],
             'caption' => $body['caption'] ?? '',
             'pinned_comment' => $body['pinned_comment'] ?? '',

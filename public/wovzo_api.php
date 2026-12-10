@@ -67,32 +67,6 @@ function sanitize_user($u) {
 function seed_users() {
     $now = date('c');
     return [
-        'asrafgiimi@gmail.com' => [
-            'id' => user_id_for_email('asrafgiimi@gmail.com'),
-            'email' => 'asrafgiimi@gmail.com',
-            'password' => 'Asraf100%',
-            'name' => 'Mohamed Asraf',
-            'role' => 'influencer',
-            'bio' => 'Content creator & digital influencer 🚀',
-            'niche' => 'Fashion & Lifestyle',
-            'instagram' => '@asraftalk',
-            'youtube' => '@asraftalk',
-            'location' => 'India',
-            'phone' => '',
-            'website' => 'https://wovzo.com',
-            'avatar_url' => '',
-            'is_verified' => true,
-            'verified_handle' => 'asraftalk',
-            'verified_platform' => 'instagram',
-            'verification_code' => 'WOVZO-2401',
-            'escrow_balance' => 0,
-            'upi_id' => '',
-            'account_holder_name' => '',
-            'bank_name' => '',
-            'account_number' => '',
-            'ifsc_code' => '',
-            'created_at' => $now,
-        ],
         'brand@wovzo.com' => [
             'id' => 'demo-brand-user-id',
             'email' => 'brand@wovzo.com',
@@ -169,35 +143,11 @@ function seed_campaigns() {
 }
 
 function seed_applications() {
-    $now = time();
-    return [
-        [
-            'id' => 'app-demo-1',
-            'campaign_id' => 'exp-1',
-            'influencer_id' => user_id_for_email('asrafgiimi@gmail.com'),
-            'influencer_email' => 'asrafgiimi@gmail.com',
-            'status' => 'completed',
-            'pitch' => 'I can shoot a cinematic festive lookbook Reel with affiliate keyword auto-DM!',
-            'submission_url' => 'https://instagram.com/reel/festive_collab',
-            'submission_notes' => 'Live reel posted with 45k impressions and 1.2k saves',
-            'submitted_at' => date('c', $now - 86400),
-            'completed_at' => date('c', $now - 3600 * 6),
-            'created_at' => date('c', $now - 86400 * 2),
-        ],
-    ];
+    return [];
 }
 
 function seed_messages() {
-    $now = time();
-    return [
-        [
-            'id' => 'msg-seed-1',
-            'sender_id' => 'demo-brand-user-id',
-            'receiver_id' => user_id_for_email('asrafgiimi@gmail.com'),
-            'content' => 'Hi! Welcome to Wovzo Collab. Let us know when your festive Reel draft is ready!',
-            'created_at' => date('c', $now - 3600 * 4),
-        ],
-    ];
+    return [];
 }
 
 function seed_payouts() {
@@ -340,9 +290,6 @@ if ($action === 'login') {
     $user = $users[$email];
     $storedPass = $user['password'] ?? '';
     $passOk = ($password === $storedPass);
-    if (!$passOk && $email === 'asrafgiimi@gmail.com' && ($password === 'Asraf100%' || $password === 'password123')) {
-        $passOk = true;
-    }
     if (!$passOk) {
         http_response_code(401);
         echo json_encode(['success' => false, 'error' => 'Incorrect password. Please check your credentials and try again.']);
