@@ -322,6 +322,23 @@ $tokenRec = !empty($handle) ? get_ig_token_record($TOKENS_FILE, $handle) : null;
 $igConnected = !empty($tokenRec['access_token']);
 
 // ------------------------------------------------------------------
+// 0C. DISCONNECT / RESET SAVED IG TOKEN
+// ------------------------------------------------------------------
+if ($action === 'disconnect_ig') {
+    if (!empty($handle)) {
+        $tokens = read_json($TOKENS_FILE);
+        $oldId = $tokens[$handle]['ig_user_id'] ?? '';
+        unset($tokens[$handle]);
+        if (!empty($oldId)) {
+            unset($tokens['id:' . $oldId]);
+        }
+        write_json($TOKENS_FILE, $tokens);
+    }
+    echo json_encode(['success' => true, 'ig_connected' => false]);
+    exit;
+}
+
+// ------------------------------------------------------------------
 // 1. CONNECTION STATUS & AUTOMATION RULES (GET)
 // ------------------------------------------------------------------
 if ($action === 'get_automations' || ($action === '' && $_SERVER['REQUEST_METHOD'] === 'GET')) {
