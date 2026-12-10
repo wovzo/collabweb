@@ -40,19 +40,30 @@ jobs:
           esac
           echo "server_dir=$DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy to cPanel Hosting via FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./out/
-          server-dir: ${{ steps.ftp_dir.outputs.server_dir }}
-          dangerous-clean-slate: false
-          exclude: |
-            **/.git*
-            **/.DS_Store
-            **/.users_registry.json
-            **/.wovzo_*.json
-            **/.instagram_*.json
-            **/.verification_challenges.json
+      - name: Install lftp
+        run: sudo apt-get update && sudo apt-get install -y lftp
+
+      - name: Deploy to Hosting via FTP (StackCP compatible)
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_REMOTE_DIR: ${{ steps.ftp_dir.outputs.server_dir }}
+        run: |
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<EOF
+          set ftp:ssl-allow no
+          set ftp:passive-mode true
+          set net:timeout 20
+          set net:max-retries 3
+          set cmd:fail-exit yes
+          mkdir -p -f "$FTP_REMOTE_DIR"
+          mirror -R --only-newer --parallel=2 --verbose \
+            --exclude-glob ".git*" \
+            --exclude-glob ".DS_Store" \
+            --exclude-glob ".users_registry.json" \
+            --exclude-glob ".wovzo_*.json" \
+            --exclude-glob ".instagram_*.json" \
+            --exclude-glob ".verification_challenges.json" \
+            ./out/ "$FTP_REMOTE_DIR"
+          quit
+          EOF
