@@ -275,8 +275,9 @@ if (!empty($accessToken)) {
     }
 
     // Subscribe IG user to real comment & message webhooks
-    if (!empty($platformAccountId) && is_numeric($platformAccountId)) {
-        $subUrl = "https://graph.instagram.com/v21.0/{$platformAccountId}/subscribed_apps";
+    $subTargets = array_values(array_unique(array_filter(['me', $platformAccountId])));
+    foreach ($subTargets as $subTarget) {
+        $subUrl = "https://graph.instagram.com/v21.0/{$subTarget}/subscribed_apps";
         $chSub = curl_init($subUrl);
         curl_setopt($chSub, CURLOPT_POST, true);
         curl_setopt($chSub, CURLOPT_POSTFIELDS, http_build_query([
@@ -288,6 +289,22 @@ if (!empty($accessToken)) {
         @curl_exec($chSub);
         curl_close($chSub);
     }
+
+    // Resolve both app-scoped id and user_id so webhook entry.id always matches
+    $extraIds = [];
+    if (!empty($platformAccountId)) $extraIds[] = (string)$platformAccountId;
+    if (!empty($userId)) $extraIds[] = (string)$userId;
+    $chMe = curl_init("https://graph.instagram.com/v21.0/me?fields=id,user_id,username&access_token=" . urlencode($longLivedToken));
+    curl_setopt($chMe, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($chMe, CURLOPT_SSL_VERIFYPEER, false);
+    $meExtra = json_decode(curl_exec($chMe), true) ?: [];
+    curl_close($chMe);
+    if (!empty($meExtra['id'])) $extraIds[] = (string)$meExtra['id'];
+    if (!empty($meExtra['user_id'])) {
+        $extraIds[] = (string)$meExtra['user_id'];
+        $platformAccountId = (string)$meExtra['user_id'];
+    }
+    $extraIds = array_values(array_unique(array_filter($extraIds)));
 
     $tokenPaths = [
         __DIR__ . '/../../../.ig_tokens.json',
@@ -304,8 +321,8 @@ if (!empty($accessToken)) {
             'expires_at' => date('c', time() + $expiresIn),
             'connected_at' => date('c'),
         ];
-        if (!empty($platformAccountId)) {
-            $tokens['id:' . $platformAccountId] = $tokens[$authenticatedUsername];
+        foreach ($extraIds as $eid) {
+            $tokens['id:' . $eid] = $tokens[$authenticatedUsername];
         }
         @file_put_contents($tFile, json_encode($tokens, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
     }

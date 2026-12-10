@@ -106,10 +106,11 @@ function ig_http_post_form($url, $fields) {
     return ['code' => $code, 'body' => json_decode($res, true) ?: [], 'raw' => $res, 'error' => $err];
 }
 
-function ig_http_post_json($url, $payload) {
+function ig_http_post_json($url, $payload, $extraHeaders = []) {
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    $headers = array_merge(['Content-Type: application/json'], $extraHeaders);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
@@ -119,6 +120,148 @@ function ig_http_post_json($url, $payload) {
     $err = curl_error($ch);
     curl_close($ch);
     return ['code' => $code, 'body' => json_decode($res, true) ?: [], 'raw' => $res, 'error' => $err];
+}
+
+function find_token_for_media($tokensFile, $rules, $mediaId) {
+    if (empty($mediaId)) return null;
+    $tokens = read_json($tokensFile);
+    foreach ($rules as $r) {
+        if (($r['target_media_id'] ?? '') === $mediaId && !empty($r['handle'])) {
+            $h = strtolower($r['handle']);
+            if (!empty($tokens[$h])) return $tokens[$h];
+        }
+    }
+    return null;
+}
+
+function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, $sourceTag = 'meta_webhook_live') {
+    if (empty($commentId) || empty($commentText)) return false;
+
+    // Prevent processing the creator's own reply
+    if (!empty($acctHandle) && !empty($commenter) && strtolower($commenter) === strtolower($acctHandle)) {
+        return false;
+    }
+
+    // Deduplicate by comment_id so we never double-reply/double-DM
+    foreach ($logs as $existing) {
+        if ((string)($existing['comment_id'] ?? '') === (string)$commentId) {
+            return false;
+        }
+    }
+
+    // Prioritize rules targeting this exact Reel, fallback to ALL rules for this handle
+    $candidates = [];
+    foreach ($rules as $idx => $r) {
+        if (empty($r['is_active'])) continue;
+        if (!empty($acctHandle) && strtolower($r['handle'] ?? '') !== strtolower($acctHandle)) continue;
+        $rm = $r['target_media_id'] ?? 'ALL';
+        if (!empty($mediaId) && $rm === $mediaId) {
+            array_unshift($candidates, $idx);
+        } elseif ($rm === 'ALL') {
+            $candidates[] = $idx;
+        }
+    }
+
+    $matchedIdx = null;
+    $matchedKw = '';
+    foreach ($candidates as $idx) {
+        foreach (($rules[$idx]['keywords'] ?? []) as $kw) {
+            $cleanKw = strtoupper(trim((string)$kw));
+            if ($cleanKw === '') continue;
+            $mode = $rules[$idx]['match_mode'] ?? 'contains';
+            $hit = ($mode === 'exact')
+                ? (strtoupper($commentText) === $cleanKw)
+                : (stripos($commentText, $cleanKw) !== false);
+            if ($hit) {
+                $matchedIdx = $idx;
+                $matchedKw = $cleanKw;
+                break 2;
+            }
+        }
+    }
+
+    if ($matchedIdx === null) return false;
+
+    $matchedRule = &$rules[$matchedIdx];
+    $replies = !empty($matchedRule['public_reply_templates'])
+        ? $matchedRule['public_reply_templates']
+        : ['Sent you the link via DM!'];
+    $chosenReply = $replies[array_rand($replies)];
+    $publicReply = str_ireplace('{username}', $commenter ? "@$commenter" : '', $chosenReply);
+
+    $dmText = str_ireplace('{username}', $commenter ? "@$commenter" : 'there', $matchedRule['dm_template'] ?? '');
+    $affLink = trim((string)($matchedRule['affiliate_link'] ?? ''));
+    $coupon  = trim((string)($matchedRule['coupon_code'] ?? ''));
+    if ($affLink !== '' && stripos($dmText, $affLink) === false) {
+        $dmText = trim($dmText) . "\n" . $affLink;
+    }
+    if ($coupon !== '' && stripos($dmText, $coupon) === false) {
+        $dmText = trim($dmText) . "\nCode: " . $coupon;
+    }
+    $dmText = trim($dmText);
+
+    $accessToken = $tokenRec['access_token'] ?? '';
+    $replyStatus = 'no_token';
+    $dmStatus    = 'no_token';
+
+    if (!empty($accessToken)) {
+        // 1. Real Public Comment Reply via Meta Graph API
+        $repRes = ig_http_post_form(
+            "https://graph.instagram.com/v21.0/{$commentId}/replies",
+            ['message' => $publicReply, 'access_token' => $accessToken]
+        );
+        $replyStatus = ($repRes['code'] >= 200 && $repRes['code'] < 300)
+            ? 'sent'
+            : ('failed_' . $repRes['code'] . ': ' . ($repRes['body']['error']['message'] ?? ''));
+
+        // 2. Real Private Reply DM triggered by comment_id via Meta Messaging API
+        if (!empty($dmText)) {
+            $dmPayload = [
+                'recipient' => ['comment_id' => $commentId],
+                'message'   => ['text' => $dmText],
+            ];
+            $dmRes = ig_http_post_json(
+                "https://graph.instagram.com/v21.0/me/messages",
+                $dmPayload,
+                ['Authorization: Bearer ' . $accessToken]
+            );
+            if (($dmRes['code'] < 200 || $dmRes['code'] >= 300) && !empty($igUserId)) {
+                $dmRes = ig_http_post_json(
+                    "https://graph.instagram.com/v21.0/{$igUserId}/messages?access_token=" . urlencode($accessToken),
+                    $dmPayload
+                );
+            }
+            $dmStatus = ($dmRes['code'] >= 200 && $dmRes['code'] < 300)
+                ? 'delivered'
+                : ('failed_' . $dmRes['code'] . ': ' . ($dmRes['body']['error']['message'] ?? ''));
+        }
+    }
+
+    if ($replyStatus === 'sent') {
+        $matchedRule['total_replies'] = ($matchedRule['total_replies'] ?? 0) + 1;
+    }
+    if ($dmStatus === 'delivered') {
+        $matchedRule['total_dms'] = ($matchedRule['total_dms'] ?? 0) + 1;
+    }
+
+    array_unshift($logs, [
+        'id'                 => 'log_live_' . round(microtime(true) * 1000) . '_' . mt_rand(100, 999),
+        'handle'             => $acctHandle,
+        'media_id'           => $mediaId,
+        'comment_id'         => $commentId,
+        'commenter_username' => $commenter ?: 'instagram_user',
+        'comment_text'       => $commentText,
+        'matched_keyword'    => $matchedKw,
+        'rule_name'          => $matchedRule['name'] ?? 'Auto-DM',
+        'public_reply'       => $publicReply,
+        'dm_text'            => $dmText,
+        'reply_status'       => $replyStatus,
+        'status'             => $dmStatus,
+        'source'             => $sourceTag,
+        'created_at'         => date('c'),
+    ]);
+
+    return true;
 }
 
 function get_ig_token_record($tokensFile, $handle, $igUserId = '') {
@@ -208,105 +351,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
 
             // Find token for this IG Business/Creator account
             $tokenRec = get_ig_token_record($TOKENS_FILE, $handle, $entryIgId);
+            if (!$tokenRec && !empty($mediaId)) {
+                $tokenRec = find_token_for_media($TOKENS_FILE, $rules, $mediaId);
+            }
             $acctHandle = strtolower($tokenRec['handle'] ?? $handle);
-            $accessToken = $tokenRec['access_token'] ?? '';
             $igUserId = (string)($tokenRec['ig_user_id'] ?? $entryIgId);
 
-            // Prevent replying to our own bot replies
-            if (!empty($acctHandle) && strtolower($commenter) === $acctHandle) continue;
-
-            // Prioritize rules targeting this exact Reel, fallback to ALL rules for this handle
-            $candidates = [];
-            foreach ($rules as $idx => $r) {
-                if (empty($r['is_active'])) continue;
-                if (!empty($acctHandle) && strtolower($r['handle'] ?? '') !== $acctHandle) continue;
-                $rm = $r['target_media_id'] ?? 'ALL';
-                if (!empty($mediaId) && $rm === $mediaId) {
-                    array_unshift($candidates, $idx);
-                } elseif ($rm === 'ALL') {
-                    $candidates[] = $idx;
-                }
-            }
-
-            $matchedIdx = null;
-            $matchedKw = '';
-            foreach ($candidates as $idx) {
-                foreach (($rules[$idx]['keywords'] ?? []) as $kw) {
-                    $cleanKw = strtoupper(trim((string)$kw));
-                    if ($cleanKw === '') continue;
-                    $mode = $rules[$idx]['match_mode'] ?? 'contains';
-                    $hit = ($mode === 'exact')
-                        ? (strtoupper($commentText) === $cleanKw)
-                        : (stripos($commentText, $cleanKw) !== false);
-                    if ($hit) {
-                        $matchedIdx = $idx;
-                        $matchedKw = $cleanKw;
-                        break 2;
-                    }
-                }
-            }
-
-            if ($matchedIdx === null) continue;
-
-            $matchedRule = &$rules[$matchedIdx];
-            $replies = !empty($matchedRule['public_reply_templates'])
-                ? $matchedRule['public_reply_templates']
-                : ['Sent you the link via DM!'];
-            $chosenReply = $replies[array_rand($replies)];
-            $publicReply = str_ireplace('{username}', $commenter ? "@$commenter" : '', $chosenReply);
-            $dmText = str_ireplace('{username}', $commenter ? "@$commenter" : 'there', $matchedRule['dm_template'] ?? '');
-
-            $replyStatus = 'no_token';
-            $dmStatus = 'no_token';
-
-            if (!empty($accessToken)) {
-                // 1. Real Public Comment Reply via Meta Graph API
-                $repRes = ig_http_post_form(
-                    "https://graph.instagram.com/v21.0/{$commentId}/replies",
-                    ['message' => $publicReply, 'access_token' => $accessToken]
-                );
-                $replyStatus = ($repRes['code'] >= 200 && $repRes['code'] < 300)
-                    ? 'sent'
-                    : ('failed_' . $repRes['code']);
-
-                // 2. Real Private Reply DM triggered by comment_id via Meta Messaging API
-                if (!empty($igUserId) && !empty($dmText)) {
-                    $dmRes = ig_http_post_json(
-                        "https://graph.instagram.com/v21.0/{$igUserId}/messages?access_token=" . urlencode($accessToken),
-                        [
-                            'recipient' => ['comment_id' => $commentId],
-                            'message'   => ['text' => $dmText],
-                        ]
-                    );
-                    $dmStatus = ($dmRes['code'] >= 200 && $dmRes['code'] < 300)
-                        ? 'delivered'
-                        : ('failed_' . $dmRes['code'] . ': ' . ($dmRes['body']['error']['message'] ?? ''));
-                }
-            }
-
-            if ($replyStatus === 'sent') {
-                $matchedRule['total_replies'] = ($matchedRule['total_replies'] ?? 0) + 1;
-            }
-            if ($dmStatus === 'delivered') {
-                $matchedRule['total_dms'] = ($matchedRule['total_dms'] ?? 0) + 1;
-            }
-
-            array_unshift($logs, [
-                'id'                 => 'log_live_' . round(microtime(true) * 1000),
-                'handle'             => $acctHandle,
-                'media_id'           => $mediaId,
-                'comment_id'         => $commentId,
-                'commenter_username' => $commenter,
-                'comment_text'       => $commentText,
-                'matched_keyword'    => $matchedKw,
-                'rule_name'          => $matchedRule['name'] ?? 'Auto-DM',
-                'public_reply'       => $publicReply,
-                'dm_text'            => $dmText,
-                'reply_status'       => $replyStatus,
-                'status'             => $dmStatus,
-                'source'             => 'meta_webhook_live',
-                'created_at'         => date('c'),
-            ]);
+            process_instagram_comment($rules, $logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, 'meta_webhook_live');
         }
     }
 
@@ -530,6 +581,94 @@ if ($action === 'simulate_automation') {
         'public_reply'       => $publicReply,
         'dm_text'            => $dmText,
         'commenter_username' => $commenter,
+    ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
+// 6A. SCAN LIVE COMMENTS ON TARGET REELS & TRIGGER REAL REPLY + DM
+// ------------------------------------------------------------------
+if ($action === 'scan_comments') {
+    if (!$igConnected || empty($tokenRec['access_token'])) {
+        echo json_encode(['success' => false, 'error' => 'Instagram not connected', 'triggered' => 0]);
+        exit;
+    }
+
+    $accessToken = $tokenRec['access_token'];
+    $igUserId = (string)($tokenRec['ig_user_id'] ?? '');
+    $rules = read_json($AUTOMATIONS_FILE);
+    $logs  = read_json($LOGS_FILE);
+
+    $mediaIds = [];
+    $hasAllRule = false;
+    foreach ($rules as $r) {
+        if (empty($r['is_active']) || strtolower($r['handle'] ?? '') !== $handle) continue;
+        $rm = (string)($r['target_media_id'] ?? 'ALL');
+        if ($rm === 'ALL' || $rm === '') {
+            $hasAllRule = true;
+        } elseif (ctype_digit($rm)) {
+            $mediaIds[] = $rm;
+        }
+    }
+
+    if ($hasAllRule) {
+        $mResp = ig_http_get(
+            "https://graph.instagram.com/v21.0/me/media?fields=id&limit=5",
+            ['Authorization: Bearer ' . $accessToken]
+        );
+        if (!empty($mResp['body']['data'])) {
+            foreach ($mResp['body']['data'] as $m) {
+                if (!empty($m['id'])) $mediaIds[] = (string)$m['id'];
+            }
+        }
+    }
+    $mediaIds = array_values(array_unique(array_filter($mediaIds)));
+
+    $triggered = 0;
+    $commentsSeen = 0;
+    $scanErrors = [];
+
+    foreach ($mediaIds as $mId) {
+        $cResp = ig_http_get(
+            "https://graph.instagram.com/v21.0/{$mId}/comments?" . http_build_query([
+                'fields' => 'id,text,username,from,timestamp',
+                'limit'  => 25,
+            ]),
+            ['Authorization: Bearer ' . $accessToken]
+        );
+        if ($cResp['code'] < 200 || $cResp['code'] >= 300) {
+            $scanErrors[] = "media $mId: " . ($cResp['body']['error']['message'] ?? "HTTP {$cResp['code']}");
+            continue;
+        }
+        $comments = $cResp['body']['data'] ?? [];
+        foreach ($comments as $c) {
+            $commentsSeen++;
+            $cId = (string)($c['id'] ?? '');
+            $cText = trim((string)($c['text'] ?? ''));
+            $cUser = (string)($c['username'] ?? $c['from']['username'] ?? '');
+            if (process_instagram_comment($rules, $logs, $tokenRec, $handle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync')) {
+                $triggered++;
+            }
+        }
+    }
+
+    if ($triggered > 0) {
+        if (count($logs) > 200) $logs = array_slice($logs, 0, 200);
+        write_json($AUTOMATIONS_FILE, $rules);
+        write_json($LOGS_FILE, $logs);
+    }
+
+    $filteredLogs = array_values(array_filter($logs, function($l) use ($handle) {
+        return strtolower($l['handle'] ?? '') === $handle;
+    }));
+
+    echo json_encode([
+        'success'       => true,
+        'scanned_media' => count($mediaIds),
+        'comments_seen' => $commentsSeen,
+        'triggered'     => $triggered,
+        'errors'        => $scanErrors,
+        'logs'          => $filteredLogs,
     ]);
     exit;
 }
