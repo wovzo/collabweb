@@ -27,6 +27,19 @@ jobs:
       - name: Build static site & copy public PHP APIs
         run: npm run build
 
+      - name: Normalize FTP remote directory
+        id: ftp_dir
+        run: |
+          DIR="${{ secrets.FTP_REMOTE_DIR }}"
+          if [ -z "$DIR" ]; then
+            DIR="/public_html/collab/"
+          fi
+          case "$DIR" in
+            */) ;;
+            *) DIR="$DIR/" ;;
+          esac
+          echo "server_dir=$DIR" >> "$GITHUB_OUTPUT"
+
       - name: Deploy to cPanel Hosting via FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -34,7 +47,7 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./out/
-          server-dir: ${{ secrets.FTP_REMOTE_DIR || '/public_html/collab/' }}
+          server-dir: ${{ steps.ftp_dir.outputs.server_dir }}
           dangerous-clean-slate: false
           exclude: |
             **/.git*
