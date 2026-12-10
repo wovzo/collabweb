@@ -31,6 +31,9 @@ function get_initial_automations() {
             'id' => 'auto_1',
             'handle' => 'asraftalk',
             'name' => 'Product Link Auto-DM',
+            'target_media_id' => '17983471829374612',
+            'target_reel_title' => 'Tech Desk Setup 2026 - My Everyday Essentials',
+            'target_reel_thumbnail' => 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600',
             'keywords' => ['LINK', 'BUY', 'GET', 'ORDER'],
             'match_mode' => 'contains',
             'is_active' => true,
@@ -50,6 +53,9 @@ function get_initial_automations() {
             'id' => 'auto_2',
             'handle' => 'asraftalk',
             'name' => 'Price & Discount Drop DM',
+            'target_media_id' => 'ALL',
+            'target_reel_title' => 'All Reels & Posts',
+            'target_reel_thumbnail' => '',
             'keywords' => ['PRICE', 'COST', 'HOW MUCH', 'RATE'],
             'match_mode' => 'contains',
             'is_active' => true,
@@ -68,6 +74,9 @@ function get_initial_automations() {
             'id' => 'auto_3',
             'handle' => 'asraftalk',
             'name' => 'Brand Partnership Inquiry',
+            'target_media_id' => 'ALL',
+            'target_reel_title' => 'All Reels & Posts',
+            'target_reel_thumbnail' => '',
             'keywords' => ['COLLAB', 'PARTNER', 'SPONSOR', 'BRAND'],
             'match_mode' => 'contains',
             'is_active' => true,
@@ -154,6 +163,46 @@ function get_initial_reels() {
             'comments_count' => 89,
             'dms_sent_count' => 82,
             'created_at' => date('c', time() - 86400 * 4)
+        ],
+        [
+            'id' => 'reel_3',
+            'handle' => 'asraftalk',
+            'title' => 'Vitamin C Glow Serum Morning Routine',
+            'caption' => "My 3-step morning skincare glow routine 🍊✨ Comment \"GLOW\" or \"LINK\" and I'll DM you the exact serum link + 20% off code!",
+            'pinned_comment' => 'Comment "GLOW" for the flat 20% discount link! ✨',
+            'video_url' => 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=800',
+            'thumbnail_url' => 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=600',
+            'campaign_name' => 'Mamaearth Vitamin C Glow',
+            'scheduled_time' => date('c', time() - 86400 * 5),
+            'published_at' => date('c', time() - 86400 * 5),
+            'status' => 'published',
+            'ig_media_id' => '17983471829379901',
+            'ig_permalink' => 'https://www.instagram.com/reel/DCGLOW99/',
+            'auto_dm_enabled' => false,
+            'target_keyword' => 'GLOW',
+            'comments_count' => 142,
+            'dms_sent_count' => 0,
+            'created_at' => date('c', time() - 86400 * 6)
+        ],
+        [
+            'id' => 'reel_4',
+            'handle' => 'asraftalk',
+            'title' => 'boAt ANC Earbuds Real Sound Test',
+            'caption' => "Testing active noise cancellation in peak Chennai traffic 🎧🔥 Comment \"BUY\" for the exclusive launch deal link!",
+            'pinned_comment' => 'Comment "BUY" to get the ₹999 launch price link in DM! 🎧',
+            'video_url' => 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=800',
+            'thumbnail_url' => 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600',
+            'campaign_name' => 'boAt Lifestyle ANC',
+            'scheduled_time' => date('c', time() - 86400 * 7),
+            'published_at' => date('c', time() - 86400 * 7),
+            'status' => 'published',
+            'ig_media_id' => '17983471829375520',
+            'ig_permalink' => 'https://www.instagram.com/reel/DCBOAT55/',
+            'auto_dm_enabled' => false,
+            'target_keyword' => 'BUY',
+            'comments_count' => 64,
+            'dms_sent_count' => 0,
+            'created_at' => date('c', time() - 86400 * 8)
         ]
     ];
 }
@@ -228,6 +277,9 @@ if ($action === 'save_automation') {
         'id' => $ruleId,
         'handle' => $handle ?: 'asraftalk',
         'name' => $body['name'] ?? 'New Auto-DM Rule',
+        'target_media_id' => $body['target_media_id'] ?? 'ALL',
+        'target_reel_title' => $body['target_reel_title'] ?? 'All Reels & Posts',
+        'target_reel_thumbnail' => $body['target_reel_thumbnail'] ?? '',
         'keywords' => $keywords,
         'match_mode' => $body['match_mode'] ?? 'contains',
         'is_active' => isset($body['is_active']) ? (bool)$body['is_active'] : true,
@@ -285,6 +337,7 @@ if ($action === 'toggle_automation') {
 if ($action === 'simulate_automation') {
     $commenter = ltrim($body['commenter_username'] ?? 'test_follower', '@');
     $commentText = trim($body['comment_text'] ?? '');
+    $targetMediaId = trim($body['media_id'] ?? 'ALL');
 
     if (!$commentText) {
         http_response_code(400);
@@ -296,9 +349,20 @@ if ($action === 'simulate_automation') {
     $matchedRule = null;
     $matchedKeyword = '';
 
-    foreach ($rules as &$rule) {
+    // First prefer rules targeting this exact Reel, then fallback to ALL Reels rules
+    $candidateIndices = [];
+    foreach ($rules as $idx => $rule) {
         if (strtolower($rule['handle']) !== $handle || empty($rule['is_active'])) continue;
+        $ruleMedia = $rule['target_media_id'] ?? 'ALL';
+        if ($targetMediaId !== 'ALL' && $ruleMedia === $targetMediaId) {
+            array_unshift($candidateIndices, $idx);
+        } elseif ($ruleMedia === 'ALL' || $targetMediaId === 'ALL' || $ruleMedia === $targetMediaId) {
+            $candidateIndices[] = $idx;
+        }
+    }
 
+    foreach ($candidateIndices as $idx) {
+        $rule = &$rules[$idx];
         foreach ($rule['keywords'] as $kw) {
             $cleanKw = strtoupper(trim($kw));
             if (!$cleanKw) continue;

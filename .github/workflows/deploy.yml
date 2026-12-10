@@ -57,7 +57,7 @@ jobs:
           set net:max-retries 3
           set cmd:fail-exit yes
           mkdir -p -f "$FTP_REMOTE_DIR"
-          mirror -R --only-newer --parallel=2 --verbose \
+          mirror -R --parallel=2 --verbose \
             --exclude-glob ".git*" \
             --exclude-glob ".DS_Store" \
             --exclude-glob ".users_registry.json" \
