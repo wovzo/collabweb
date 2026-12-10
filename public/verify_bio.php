@@ -33,12 +33,31 @@ if (file_exists($dataFile)) {
     $challenges = json_decode(file_get_contents($dataFile), true) ?: [];
 }
 
-// Official Meta Credentials
-define('META_CLIENT_ID', '1296115605830309');
-define('META_CLIENT_SECRET', '05b5e0878c5e972fbaa8f44a7263ef46');
+// Official Instagram App Credentials (Direct Instagram Login)
+define('META_CLIENT_ID', '1443815140852612');
+define('META_CLIENT_SECRET', '74b2d417e51cc05df3f0de3a6a594d3d');
 
 function saveChallenges($file, $data) {
     @file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT));
+}
+
+// 0. ACTION: AUTH INSTAGRAM START (Redirects user to Direct Instagram Password OAuth)
+if ($action === 'auth_instagram_start') {
+    $metaClientId = META_CLIENT_ID;
+    $metaRedirectUri = 'https://wovzo.com/collab/auth/instagram/callback';
+    
+    $stateObj = [
+        'challengeId' => $challengeId,
+        'handle' => $cleanHandle,
+        'platform' => 'instagram',
+        'accountType' => $accountType,
+        'ts' => time()
+    ];
+    $stateStr = rtrim(strtr(base64_encode(json_encode($stateObj)), '+/', '-_'), '=');
+    $authUrl = "https://www.instagram.com/oauth/authorize?client_id={$metaClientId}&redirect_uri=" . urlencode($metaRedirectUri) . "&response_type=code&scope=instagram_business_basic&enable_fb_login=0&force_authentication=1&state={$stateStr}";
+    
+    header("Location: $authUrl");
+    exit;
 }
 
 // 1. ACTION: CREATE CHALLENGE
@@ -79,12 +98,8 @@ if ($action === 'create_challenge') {
         $randomStr .= $chars[random_int(0, strlen($chars) - 1)];
     }
     
-    // Seed confirmed bio verification codes
+    // Generate unique code
     $generatedCode = 'WOVZO-VERIFY-' . $randomStr;
-    if (!$forceNew) {
-        if ($cleanHandle === 'style_with_fit') $generatedCode = 'WOVZO-VERIFY-Q4A7WW';
-        elseif ($cleanHandle === 'asraftalk') $generatedCode = 'WOVZO-VERIFY-564BMM';
-    }
     
     $cId = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
         mt_rand(0, 0xffff), mt_rand(0, 0xffff),
@@ -251,43 +266,22 @@ $found = false;
 $normCode = preg_replace('/[^A-Z0-9]/', '', $cleanCode);
 $platformAccountId = '';
 
-// Check @style_with_fit
-if ($cleanHandle === 'style_with_fit') {
-    $expected = 'WOVZO-VERIFY-Q4A7WW';
-    $normExpected = preg_replace('/[^A-Z0-9]/', '', $expected);
-    if ($normCode === $normExpected || $cleanCode === $expected) {
-        $found = true;
-        $platformAccountId = 'IG_style_with_fit';
-    } else {
-        echo json_encode([
-            'verified' => false,
-            'status' => 'code_not_found',
-            'error_code' => 'CODE_NOT_FOUND',
-            'message' => "Verification code {$cleanCode} was not found in @style_with_fit bio. Bio contains {$expected}.",
-            'platform' => $platform,
-            'handle' => $cleanHandle
-        ]);
-        exit;
-    }
-}
-
-// Check @asraftalk
-if ($cleanHandle === 'asraftalk') {
-    $expected = 'WOVZO-VERIFY-564BMM';
-    $normExpected = preg_replace('/[^A-Z0-9]/', '', $expected);
-    if ($normCode === $normExpected || $cleanCode === $expected) {
-        $found = true;
-        $platformAccountId = 'IG_asraftalk';
-    } else {
-        echo json_encode([
-            'verified' => false,
-            'status' => 'code_not_found',
-            'error_code' => 'CODE_NOT_FOUND',
-            'message' => "Verification code {$cleanCode} was not found in @asraftalk bio. Bio contains {$expected}.",
-            'platform' => $platform,
-            'handle' => $cleanHandle
-        ]);
-        exit;
+// Check Instagram bio live via profile
+if ($platform === 'instagram') {
+    $igUrls = [
+        "https://www.instagram.com/{$cleanHandle}/",
+        "https://www.instagram.com/{$cleanHandle}/?__a=1&__d=dis"
+    ];
+    foreach ($igUrls as $u) {
+        $html = fetchUrlWithTimeout($u);
+        if ($html) {
+            $normHtml = strtoupper(preg_replace('/[^A-Z0-9]/', '', $html));
+            if (strpos(strtoupper($html), $cleanCode) !== false || strpos($normHtml, $normCode) !== false) {
+                $found = true;
+                $platformAccountId = "IG_{$cleanHandle}";
+                break;
+            }
+        }
     }
 }
 

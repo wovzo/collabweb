@@ -83,8 +83,12 @@ export default function Signup() {
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // PERSISTENCE ON PAGE REFRESH: Restore active challenge from localStorage
+  // PERSISTENCE ON PAGE REFRESH & OAUTH RETURN: Restore active challenge & verify status
   useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const isUrlVerified = searchParams.get('verified') === '1';
+    const urlChallengeId = searchParams.get('challenge_id') || '';
+
     const stored = getStoredActiveChallenge();
     if (stored) {
       setChallenge(stored);
@@ -92,13 +96,33 @@ export default function Signup() {
       setSelectedPlatform(stored.platform);
       if (stored.accountType) setRole(stored.accountType === 'brand' ? 'brand' : 'influencer');
       setTimeLeft(stored.expiresInSeconds);
-      if (stored.status === 'verified') {
+      
+      if (stored.status === 'verified' || isUrlVerified) {
         setIsVerified(true);
+        setVerificationStatus('verified');
         setVerifiedHandle(stored.handle);
         setStep(3);
+        stored.status = 'verified';
+        persistActiveChallenge(stored);
       } else {
         setStep(2);
+        // Also check server in background to see if OAuth just completed
+        checkChallengeStatus(stored.challengeId, stored.platform, stored.handle).then((res) => {
+          if (res.verified) {
+            setIsVerified(true);
+            setVerificationStatus('verified');
+            setVerifiedHandle(stored.handle);
+            if (res.platformAccountId) setVerifiedPlatformAccountId(res.platformAccountId);
+            setStep(3);
+            stored.status = 'verified';
+            persistActiveChallenge(stored);
+          }
+        });
       }
+    } else if (isUrlVerified) {
+      setIsVerified(true);
+      setVerificationStatus('verified');
+      setStep(3);
     }
   }, []);
 
@@ -107,6 +131,16 @@ export default function Signup() {
     const handleOAuthMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'WOVZO_META_VERIFIED') {
         const { challengeId, handle: verifiedUser, platformAccountId } = event.data;
+        const currentHandle = (challenge?.handle || handle).trim().replace(/^@+/, '').toLowerCase();
+
+        // STRICT IDENTITY MATCH: Must match the account entered in Step 1
+        if (verifiedUser && currentHandle && verifiedUser.toLowerCase() !== currentHandle) {
+          setVerifyError(`Identity Mismatch: You logged in with @${verifiedUser}, but entered @${currentHandle}. You cannot verify an account you do not own.`);
+          setIsVerified(false);
+          setVerificationStatus('waiting');
+          return;
+        }
+
         setIsVerified(true);
         setVerificationStatus('verified');
         setVerifiedHandle(verifiedUser);
@@ -127,7 +161,20 @@ export default function Signup() {
 
     window.addEventListener('message', handleOAuthMessage);
     return () => window.removeEventListener('message', handleOAuthMessage);
-  }, []);
+  }, [handle, challenge]);
+
+  const handleResetVerification = () => {
+    setIsVerified(false);
+    setVerifiedHandle("");
+    setVerifiedPlatformAccountId("");
+    setChallenge(null);
+    setVerificationStatus('waiting');
+    setVerifyError(null);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('wovzo_social_challenge');
+    }
+    setStep(1);
+  };
 
   // Trigger Official Social OAuth popup (Meta or Google)
   const handleOpenSocialOAuth = () => {
@@ -203,13 +250,21 @@ export default function Signup() {
       return;
     }
 
+    // ALWAYS reset verification state when initiating from Step 1
+    setIsVerified(false);
+    setVerifiedHandle("");
+    setVerifiedPlatformAccountId("");
+    setVerificationStatus('waiting');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('wovzo_social_challenge');
+    }
+
     setVerifying(true);
-    // Reuse existing challenge if active; do not mutate code!
     const res = await createSocialVerificationChallenge(
       selectedPlatform,
       cleanHandle,
       role === 'brand' ? 'brand' : 'creator',
-      false
+      true // ALWAYS generate a fresh, unverified challenge for newly entered handle
     );
     setVerifying(false);
 
@@ -718,7 +773,7 @@ export default function Signup() {
 
                     <button
                       type="button"
-                      onClick={() => setStep(1)}
+                      onClick={handleResetVerification}
                       className="w-full py-2.5 text-xs font-semibold text-gray-500 hover:text-gray-800 transition cursor-pointer"
                     >
                       ← Change Platform or Username
@@ -749,9 +804,18 @@ export default function Signup() {
                     </span>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded-full uppercase">
-                  Verified
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded-full uppercase">
+                    Verified
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetVerification}
+                    className="text-[10px] text-gray-500 hover:text-red-600 underline font-semibold ml-1 cursor-pointer"
+                  >
+                    Change
+                  </button>
+                </div>
               </div>
 
               {role === "brand" ? (

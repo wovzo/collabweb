@@ -263,7 +263,7 @@ export async function checkChallengeStatus(
   const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
   const urls = [
     `http://${host}:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
-    `http://192.168.2.69:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
+    `http://localhost:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
     `https://wovzo.com/collab/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
     `https://collab.wovzo.com/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
   ];

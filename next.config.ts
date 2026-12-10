@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  allowedDevOrigins: ["192.168.2.69", "localhost:3000"],
+  allowedDevOrigins: ["10.81.87.187", "192.168.2.69", "localhost:3000", "127.0.0.1:3000"],
   ...(isDev
     ? {
         async rewrites() {

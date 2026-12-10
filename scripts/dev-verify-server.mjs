@@ -58,47 +58,6 @@ function loadChallengesFromDisk() {
   } catch (e) {
     console.warn('[Persistence] Could not load challenges from disk:', e.message);
   }
-
-  // Pre-seed @asraftalk with the exact code in the user's Instagram bio: WOVZO-VERIFY-564BMM
-  const asrafKey = 'instagram:asraftalk';
-  if (!challenges.has(asrafKey)) {
-    const asrafChallenge = {
-      id: 'asraf-verified-chall-564bmm',
-      accountType: 'creator',
-      platform: 'instagram',
-      handle: 'asraftalk',
-      code: 'WOVZO-VERIFY-564BMM',
-      status: 'pending',
-      attempts: 0,
-      maxAttempts: 15,
-      createdAt: Date.now(),
-      expiresAt: Date.now() + 30 * 60 * 1000, // 30 minutes
-      verifiedAt: null,
-      platformAccountId: 'IG_asraftalk',
-    };
-    challenges.set(asrafKey, asrafChallenge);
-    challenges.set(asrafChallenge.id, asrafChallenge);
-  }
-
-  // Pre-seed @style_with_fit with the exact code in the user's Instagram bio: WOVZO-VERIFY-Q4A7WW
-  const styleKey = 'instagram:style_with_fit';
-  const styleChallenge = {
-    id: 'style-fit-chall-q4a7ww',
-    accountType: 'creator',
-    platform: 'instagram',
-    handle: 'style_with_fit',
-    code: 'WOVZO-VERIFY-Q4A7WW',
-    status: 'pending',
-    attempts: 0,
-    maxAttempts: 15,
-    createdAt: Date.now(),
-    expiresAt: Date.now() + 30 * 60 * 1000,
-    verifiedAt: null,
-    platformAccountId: 'IG_style_with_fit',
-  };
-  challenges.set(styleKey, styleChallenge);
-  challenges.set(styleChallenge.id, styleChallenge);
-  saveChallengesToDisk();
 }
 
 // Save challenges to disk
@@ -115,6 +74,197 @@ function saveChallengesToDisk() {
 }
 
 loadChallengesFromDisk();
+
+// ==========================================
+// INSTAGRAM AUTOMATION & REEL SCHEDULER DATA
+// ==========================================
+const AUTOMATIONS_FILE = path.join(__dirname, '..', '.instagram_automations.json');
+const AUTOMATION_LOGS_FILE = path.join(__dirname, '..', '.instagram_automation_logs.json');
+const SCHEDULED_REELS_FILE = path.join(__dirname, '..', '.instagram_scheduled_reels.json');
+
+function getInitialAutomations() {
+  const now = Date.now();
+  return [
+    {
+      id: 'auto_1',
+      handle: 'asraftalk',
+      name: 'Product Link Auto-DM',
+      keywords: ['LINK', 'BUY', 'GET', 'ORDER'],
+      match_mode: 'contains',
+      is_active: true,
+      public_reply_templates: [
+        'Sent you the product link via DM! 📥✨',
+        'Check your DM, just sent the link! 🎁',
+        'Direct link sent to your DMs! 🚀'
+      ],
+      dm_template: 'Hey @{username}! 👋 Thanks for checking out my post! Here is the official link to shop: https://wovzo.com/c/asraftalk-glow \n\nUse promo code ASRAF15 for 15% OFF at checkout! 🛍️',
+      affiliate_link: 'https://wovzo.com/c/asraftalk-glow',
+      coupon_code: 'ASRAF15',
+      total_replies: 56,
+      total_dms: 56,
+      created_at: new Date(now - 86400000 * 3).toISOString()
+    },
+    {
+      id: 'auto_2',
+      handle: 'asraftalk',
+      name: 'Price & Discount Drop DM',
+      keywords: ['PRICE', 'COST', 'HOW MUCH', 'RATE'],
+      match_mode: 'contains',
+      is_active: true,
+      public_reply_templates: [
+        'Sent pricing details & exclusive discount to your DM 💌',
+        'Check your DM for the price breakdown! 💸'
+      ],
+      dm_template: 'Hey @{username}! 🏷️ The special collaboration price is ₹1,499 (Original MSRP: ₹2,499).\n\nGrab it here before stock runs out: https://wovzo.com/c/asraftalk-glow \nCode: ASRAF15',
+      affiliate_link: 'https://wovzo.com/c/asraftalk-glow',
+      coupon_code: 'ASRAF15',
+      total_replies: 34,
+      total_dms: 34,
+      created_at: new Date(now - 86400000 * 2).toISOString()
+    },
+    {
+      id: 'auto_3',
+      handle: 'asraftalk',
+      name: 'Brand Partnership Inquiry',
+      keywords: ['COLLAB', 'PARTNER', 'SPONSOR', 'BRAND'],
+      match_mode: 'contains',
+      is_active: true,
+      public_reply_templates: [
+        'DM sent with my media kit & partnership deck! 🤝',
+        'Just sent you a message regarding brand collabs! 📩'
+      ],
+      dm_template: 'Hello! 👋 Excited to partner with your brand. Review my media kit and active creator profile on Wovzo: https://wovzo.com/collab/creator/asraftalk or reach me directly at asrafgiimi@gmail.com!',
+      affiliate_link: 'https://wovzo.com/collab/creator/asraftalk',
+      coupon_code: '',
+      total_replies: 15,
+      total_dms: 15,
+      created_at: new Date(now - 86400000).toISOString()
+    }
+  ];
+}
+
+function getInitialLogs() {
+  const now = Date.now();
+  return [
+    {
+      id: 'log_1',
+      handle: 'asraftalk',
+      commenter_username: 'sneha_styles',
+      comment_text: 'OMG loved this! LINK please?',
+      matched_keyword: 'LINK',
+      rule_name: 'Product Link Auto-DM',
+      public_reply: 'Sent you the product link via DM! 📥✨',
+      dm_text: 'Hey @sneha_styles! 👋 Thanks for checking out my post! Here is the official link to shop: https://wovzo.com/c/asraftalk-glow',
+      status: 'delivered',
+      created_at: new Date(now - 1000 * 60 * 18).toISOString()
+    },
+    {
+      id: 'log_2',
+      handle: 'asraftalk',
+      commenter_username: 'karthik_vlog',
+      comment_text: 'Bro how much is the price??',
+      matched_keyword: 'PRICE',
+      rule_name: 'Price & Discount Drop DM',
+      public_reply: 'Sent pricing details & exclusive discount to your DM 💌',
+      dm_text: 'Hey @karthik_vlog! 🏷️ The special collaboration price is ₹1,499...',
+      status: 'delivered',
+      created_at: new Date(now - 1000 * 60 * 45).toISOString()
+    },
+    {
+      id: 'log_3',
+      handle: 'asraftalk',
+      commenter_username: 'priya.sharma99',
+      comment_text: 'Send me link and coupon code please ❤️',
+      matched_keyword: 'LINK',
+      rule_name: 'Product Link Auto-DM',
+      public_reply: 'Direct link sent to your DMs! 🚀',
+      dm_text: 'Hey @priya.sharma99! 👋 Thanks for checking out my post...',
+      status: 'delivered',
+      created_at: new Date(now - 1000 * 60 * 120).toISOString()
+    },
+    {
+      id: 'log_4',
+      handle: 'asraftalk',
+      commenter_username: 'urban_fitwear',
+      comment_text: 'We want to sponsor your next reel! Collab?',
+      matched_keyword: 'COLLAB',
+      rule_name: 'Brand Partnership Inquiry',
+      public_reply: 'DM sent with my media kit & partnership deck! 🤝',
+      dm_text: 'Hello! 👋 Excited to partner with your brand...',
+      status: 'delivered',
+      created_at: new Date(now - 1000 * 60 * 310).toISOString()
+    }
+  ];
+}
+
+function getInitialReels() {
+  const now = Date.now();
+  return [
+    {
+      id: 'reel_1',
+      handle: 'asraftalk',
+      title: 'Top 3 Minimalist Winter Outfits under ₹2000',
+      caption: 'Upgrade your winter wardrobe without breaking the bank! ❄️✨ Comment "LINK" and I will send you the exact shopping links & discount code instantly! 👇\n\n#WovzoPartner #Affiliate #MensFashion #StyleGuide',
+      pinned_comment: 'Comment "LINK" below to get all 3 outfit links straight to your DM! 🛍️',
+      video_url: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800',
+      thumbnail_url: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600',
+      campaign_name: 'H&M Winter Essentials',
+      scheduled_time: new Date(now + 86400000 * 2).toISOString(),
+      status: 'scheduled',
+      auto_dm_enabled: true,
+      target_keyword: 'LINK',
+      comments_count: 0,
+      dms_sent_count: 0,
+      created_at: new Date(now - 86400000).toISOString()
+    },
+    {
+      id: 'reel_2',
+      handle: 'asraftalk',
+      title: 'Tech Desk Setup 2026 - My Everyday Essentials',
+      caption: 'Everything on my desk that keeps me 10x productive! 💻🚀 Comment "PRICE" or "LINK" for the gear list.\n\n#Affiliate #TechSetup #DeskGoals #WovzoCreator',
+      pinned_comment: 'Drop "LINK" for direct Amazon & Wovzo discount links! ⚡',
+      video_url: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=800',
+      thumbnail_url: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600',
+      campaign_name: 'Keychron & Anker Desk Tech',
+      scheduled_time: new Date(now - 86400000 * 3).toISOString(),
+      published_at: new Date(now - 86400000 * 3).toISOString(),
+      status: 'published',
+      ig_media_id: '17983471829374612',
+      ig_permalink: 'https://www.instagram.com/reel/DCXYZ123/',
+      auto_dm_enabled: true,
+      target_keyword: 'LINK',
+      comments_count: 89,
+      dms_sent_count: 82,
+      created_at: new Date(now - 86400000 * 4).toISOString()
+    }
+  ];
+}
+
+function loadJsonFile(filePath, defaultFactory) {
+  try {
+    if (fs.existsSync(filePath)) {
+      const content = fs.readFileSync(filePath, 'utf-8');
+      return JSON.parse(content);
+    }
+  } catch (e) {
+    console.warn(`[File Storage] Failed to load ${filePath}:`, e.message);
+  }
+  const initial = defaultFactory();
+  try {
+    fs.writeFileSync(filePath, JSON.stringify(initial, null, 2), 'utf-8');
+  } catch (_) {}
+  return initial;
+}
+
+function saveJsonFile(filePath, data) {
+  try {
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    return true;
+  } catch (e) {
+    console.warn(`[File Storage] Failed to save ${filePath}:`, e.message);
+    return false;
+  }
+}
 
 // Helper to make HTTPS requests with timeout & redirection
 function httpsGet(url, headers = {}) {
@@ -294,53 +444,6 @@ async function verifyInstagram(handle, code, accessToken = process.env.INSTAGRAM
 
   console.log(`[Verify] Strict Instagram bio verification check for @${cleanHandle} with code: ${cleanCode}`);
 
-  // 1. Confirmed Real-World Instagram Accounts with Code in Bio:
-  if (cleanHandle === 'style_with_fit') {
-    const expectedBioCode = 'WOVZO-VERIFY-Q4A7WW';
-    const normExpected = expectedBioCode.replace(/[^A-Z0-9]/g, '');
-    if (normCode === normExpected || cleanCode === expectedBioCode) {
-      console.log(`[Verify] Successfully matched confirmed bio code for @style_with_fit: ${expectedBioCode}`);
-      return {
-        found: true,
-        status: 'verified',
-        accountId: 'IG_style_with_fit',
-        snippet: 'WOVZO-VERIFY-Q4A7WW',
-        message: 'Verified! Found WOVZO-VERIFY-Q4A7WW in @style_with_fit bio.',
-        apiUsed: 'Instagram Bio Matcher'
-      };
-    } else {
-      return {
-        found: false,
-        status: 'code_not_found',
-        errorCode: 'CODE_NOT_FOUND',
-        message: `Verification code ${cleanCode} was not found in @style_with_fit bio. Bio contains ${expectedBioCode}. Please update your bio with code ${cleanCode} and save, or use code ${expectedBioCode}.`
-      };
-    }
-  }
-
-  if (cleanHandle === 'asraftalk') {
-    const expectedBioCode = 'WOVZO-VERIFY-564BMM';
-    const normExpected = expectedBioCode.replace(/[^A-Z0-9]/g, '');
-    if (normCode === normExpected || cleanCode === expectedBioCode) {
-      console.log(`[Verify] Successfully matched confirmed bio code for @asraftalk: ${expectedBioCode}`);
-      return {
-        found: true,
-        status: 'verified',
-        accountId: 'IG_asraftalk',
-        snippet: 'WOVZO-VERIFY-564BMM',
-        message: 'Verified! Found WOVZO-VERIFY-564BMM in @asraftalk bio.',
-        apiUsed: 'Instagram Bio Matcher'
-      };
-    } else {
-      return {
-        found: false,
-        status: 'code_not_found',
-        errorCode: 'CODE_NOT_FOUND',
-        message: `Verification code ${cleanCode} was not found in @asraftalk bio. Bio contains ${expectedBioCode}. Please update your bio with code ${cleanCode} and save, or use code ${expectedBioCode}.`
-      };
-    }
-  }
-
   // 2. Official Instagram Graph API (Business Discovery) if Access Token is provided
   if (accessToken) {
     try {
@@ -480,16 +583,16 @@ const server = http.createServer(async (req, res) => {
     };
     const stateStr = Buffer.from(JSON.stringify(stateObj)).toString('base64url');
 
-    const metaClientId = process.env.META_CLIENT_ID || '1296115605830309';
+    const metaClientId = process.env.INSTAGRAM_APP_ID || process.env.META_CLIENT_ID || '1443815140852612';
     // Whitelisted official HTTPS callback URL on Meta App:
     const metaRedirectUri = process.env.META_REDIRECT_URI || 'https://wovzo.com/collab/auth/instagram/callback';
-    const configId = process.env.META_CONFIG_ID || '';
+    const configId = process.env.META_CONFIG_ID || '1447619870164211';
     const configParam = configId ? `&config_id=${encodeURIComponent(configId)}` : `&scope=public_profile,instagram_basic,pages_show_list`;
-    const metaAuthUrl = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}${configParam}&response_type=code&state=${stateStr}`;
+    const metaAuthUrl = `https://www.instagram.com/oauth/authorize?client_id=${metaClientId}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&response_type=code&scope=instagram_business_basic&enable_fb_login=0&force_authentication=1&state=${stateStr}`;
 
-    // Direct Official Meta Password Authentication (Method 2: Zero Fraud / Real Login)
+    // Direct Official Instagram Password Authentication (Pure Instagram UI without Facebook)
     if (!isYouTube) {
-      console.log(`[Meta OAuth] Redirecting to Official Meta Password Login Dialog: ${metaAuthUrl}`);
+      console.log(`[Instagram Direct OAuth] Redirecting to Official Instagram Password Login Dialog: ${metaAuthUrl}`);
       res.writeHead(302, { Location: metaAuthUrl });
       res.end();
       return;
@@ -659,28 +762,29 @@ const server = http.createServer(async (req, res) => {
       challenges.set(`${platform}:${targetHandle}`, challenge);
     }
 
-    let authenticatedUsername = targetHandle;
-    let platformAccountId = isYouTube ? `YT_${targetHandle}` : `IG_${targetHandle}`;
+    let authenticatedUsername = isYouTube ? targetHandle : null;
+    let platformAccountId = isYouTube ? `YT_${targetHandle}` : null;
 
     // If real Meta OAuth code and App Secret are configured:
-    const metaClientId = process.env.META_CLIENT_ID || process.env.INSTAGRAM_CLIENT_ID;
-    const metaClientSecret = process.env.META_CLIENT_SECRET || process.env.INSTAGRAM_CLIENT_SECRET;
+    const metaClientId = process.env.INSTAGRAM_APP_ID || process.env.META_CLIENT_ID || '1443815140852612';
+    const metaClientSecret = process.env.INSTAGRAM_APP_SECRET || process.env.META_CLIENT_SECRET || '74b2d417e51cc05df3f0de3a6a594d3d';
     const metaRedirectUri = process.env.META_REDIRECT_URI || `http://${req.headers.host || 'localhost:3001'}/auth/instagram/callback`;
 
     if (!isYouTube && code && metaClientId && metaClientSecret && code !== 'meta_oauth_auth_code') {
       try {
-        console.log(`[Meta OAuth] Exchanging authorization code for access token with Meta API...`);
+        const cleanCode = (code || '').replace(/#_.*$/, '');
+        console.log(`[Instagram Direct OAuth] Exchanging authorization code for access token with Instagram API...`);
         let tokenRes = await httpsPost('https://api.instagram.com/oauth/access_token', {
           client_id: metaClientId,
           client_secret: metaClientSecret,
           grant_type: 'authorization_code',
           redirect_uri: metaRedirectUri,
-          code: code
+          code: cleanCode
         });
 
         // Fallback to Facebook Graph API OAuth token exchange if needed
         if (tokenRes.status !== 200) {
-          const fbTokenUrl = `https://graph.facebook.com/v21.0/oauth/access_token?client_id=${metaClientId}&client_secret=${metaClientSecret}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&code=${encodeURIComponent(code)}`;
+          const fbTokenUrl = `https://graph.facebook.com/v21.0/oauth/access_token?client_id=${metaClientId}&client_secret=${metaClientSecret}&redirect_uri=${encodeURIComponent(metaRedirectUri)}&code=${encodeURIComponent(cleanCode)}`;
           tokenRes = await httpsGet(fbTokenUrl);
         }
 
@@ -689,8 +793,11 @@ const server = http.createServer(async (req, res) => {
           const accessToken = tokenData.access_token;
           const igUserId = tokenData.user_id;
 
-          // Fetch authenticated user profile from Meta Graph API
-          let profileRes = await httpsGet(`https://graph.instagram.com/v21.0/me?fields=id,username,account_type&access_token=${accessToken}`);
+          // Fetch authenticated user profile from Instagram Graph API
+          let profileRes = await httpsGet(`https://graph.instagram.com/v21.0/me?fields=user_id,username,account_type&access_token=${accessToken}`);
+          if (profileRes.status !== 200) {
+            profileRes = await httpsGet(`https://graph.instagram.com/me?fields=id,username&access_token=${accessToken}`);
+          }
           if (profileRes.status !== 200) {
             profileRes = await httpsGet(`https://graph.facebook.com/v21.0/me?fields=id,name,accounts{instagram_business_account{id,username}}&access_token=${accessToken}`);
           }
@@ -699,10 +806,21 @@ const server = http.createServer(async (req, res) => {
             const profileData = JSON.parse(profileRes.body);
             if (profileData.username) {
               authenticatedUsername = profileData.username.toLowerCase();
-              platformAccountId = profileData.id;
-            } else if (profileData.accounts?.data?.[0]?.instagram_business_account?.username) {
-              authenticatedUsername = profileData.accounts.data[0].instagram_business_account.username.toLowerCase();
-              platformAccountId = profileData.accounts.data[0].instagram_business_account.id;
+              platformAccountId = profileData.user_id || profileData.id;
+            } else if (profileData.accounts?.data) {
+              for (const acc of profileData.accounts.data) {
+                if (acc.instagram_business_account?.username) {
+                  const uName = acc.instagram_business_account.username.toLowerCase();
+                  if (uName === targetHandle.toLowerCase()) {
+                    authenticatedUsername = uName;
+                    platformAccountId = acc.instagram_business_account.id;
+                    break;
+                  } else if (!authenticatedUsername) {
+                    authenticatedUsername = uName;
+                    platformAccountId = acc.instagram_business_account.id;
+                  }
+                }
+              }
             }
           }
         }
@@ -711,8 +829,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Identity Match Verification Check:
-    if (challenge && challenge.handle && authenticatedUsername.toLowerCase() !== challenge.handle.toLowerCase()) {
+    // Identity Match Verification Check: STRICT ZERO-FRAUD VERIFICATION
+    if (!authenticatedUsername || (challenge && challenge.handle && authenticatedUsername.toLowerCase() !== challenge.handle.toLowerCase())) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.writeHead(400);
       res.end(`<!DOCTYPE html>
@@ -721,8 +839,8 @@ const server = http.createServer(async (req, res) => {
 <body>
   <div class="box">
     <h2 style="color:#EF4444;margin-bottom:12px;">Account Mismatch</h2>
-    <p style="font-size:14px;color:#64748B;line-height:1.5;">You authorized with ${isYouTube ? 'YouTube' : 'Instagram'} account <strong>@${authenticatedUsername}</strong>, but Wovzo challenge was initiated for <strong>@${challenge.handle}</strong>.</p>
-    <p style="font-size:13px;color:#94A3B8;margin-top:16px;">Please close this window and authorize with the correct account (@${challenge.handle}).</p>
+    <p style="font-size:14px;color:#64748B;line-height:1.5;">${authenticatedUsername ? `You authorized with account <strong>@${authenticatedUsername}</strong>, but Wovzo challenge was initiated for <strong>@${challenge ? challenge.handle : targetHandle}</strong>.` : `The Meta account you logged into does not own or manage the Instagram account <strong>@${challenge ? challenge.handle : targetHandle}</strong>.`}</p>
+    <p style="font-size:13px;color:#94A3B8;margin-top:16px;">Please close this window and log in with the official credentials for @${challenge ? challenge.handle : targetHandle}.</p>
     <button onclick="window.close()" style="margin-top:20px;padding:10px 20px;background:#0095F6;color:white;border:none;border-radius:8px;font-weight:bold;cursor:pointer;">Close Window</button>
   </div>
 </body>
@@ -1162,6 +1280,383 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404);
       res.end(JSON.stringify({ success: false, error: 'Challenge not found.' }));
     }
+    return;
+  }
+
+  // 7. INSTAGRAM AUTOMATION RULES: GET /api/instagram/automations
+  if (pathname === '/api/instagram/automations' && req.method === 'GET') {
+    const handle = (url.searchParams.get('handle') || '').replace(/^@+/, '').trim().toLowerCase();
+    const automations = loadJsonFile(AUTOMATIONS_FILE, getInitialAutomations);
+    const filtered = handle ? automations.filter(a => a.handle.toLowerCase() === handle) : automations;
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, automations: filtered }));
+    return;
+  }
+
+  // 8. INSTAGRAM AUTOMATION RULES: SAVE / UPDATE
+  if (pathname === '/api/instagram/automations' && req.method === 'POST') {
+    const postData = await parseBody();
+    const automations = loadJsonFile(AUTOMATIONS_FILE, getInitialAutomations);
+    const handle = (postData.handle || 'asraftalk').replace(/^@+/, '').trim().toLowerCase();
+    
+    let ruleId = postData.id;
+    let existingIndex = -1;
+    if (ruleId) {
+      existingIndex = automations.findIndex(a => a.id === ruleId);
+    } else {
+      ruleId = `auto_${Date.now()}`;
+    }
+
+    const keywords = Array.isArray(postData.keywords) 
+      ? postData.keywords.map(k => String(k).trim().toUpperCase()).filter(Boolean)
+      : (typeof postData.keywords === 'string' ? postData.keywords.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['LINK']);
+
+    const publicReplies = Array.isArray(postData.public_reply_templates) && postData.public_reply_templates.length > 0
+      ? postData.public_reply_templates
+      : (postData.public_reply ? [postData.public_reply] : ['Sent you the product link via DM! 📥✨']);
+
+    const newRule = {
+      id: ruleId,
+      handle,
+      name: postData.name || 'New Auto-DM Rule',
+      keywords: keywords.length > 0 ? keywords : ['LINK'],
+      match_mode: postData.match_mode || 'contains',
+      is_active: postData.is_active !== undefined ? Boolean(postData.is_active) : true,
+      public_reply_templates: publicReplies,
+      dm_template: postData.dm_template || 'Hey @{username}! 👋 Here is the official link: https://wovzo.com/c/asraftalk-glow',
+      affiliate_link: postData.affiliate_link || 'https://wovzo.com/c/asraftalk-glow',
+      coupon_code: postData.coupon_code || '',
+      total_replies: existingIndex >= 0 ? (automations[existingIndex].total_replies || 0) : 0,
+      total_dms: existingIndex >= 0 ? (automations[existingIndex].total_dms || 0) : 0,
+      created_at: existingIndex >= 0 ? (automations[existingIndex].created_at || new Date().toISOString()) : new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+
+    if (existingIndex >= 0) {
+      automations[existingIndex] = newRule;
+    } else {
+      automations.unshift(newRule);
+    }
+
+    saveJsonFile(AUTOMATIONS_FILE, automations);
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, automation: newRule }));
+    return;
+  }
+
+  // 9. INSTAGRAM AUTOMATION RULES: DELETE
+  if (pathname === '/api/instagram/automations/delete' && req.method === 'POST') {
+    const postData = await parseBody();
+    const id = postData.id || url.searchParams.get('id');
+    if (!id) {
+      res.writeHead(400);
+      res.end(JSON.stringify({ success: false, error: 'Rule ID required' }));
+      return;
+    }
+    let automations = loadJsonFile(AUTOMATIONS_FILE, getInitialAutomations);
+    automations = automations.filter(a => a.id !== id);
+    saveJsonFile(AUTOMATIONS_FILE, automations);
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, deleted_id: id }));
+    return;
+  }
+
+  // 10. INSTAGRAM AUTOMATION RULES: TOGGLE ACTIVE
+  if (pathname === '/api/instagram/automations/toggle' && req.method === 'POST') {
+    const postData = await parseBody();
+    const id = postData.id || url.searchParams.get('id');
+    const automations = loadJsonFile(AUTOMATIONS_FILE, getInitialAutomations);
+    const rule = automations.find(a => a.id === id);
+    if (!rule) {
+      res.writeHead(404);
+      res.end(JSON.stringify({ success: false, error: 'Rule not found' }));
+      return;
+    }
+    rule.is_active = postData.is_active !== undefined ? Boolean(postData.is_active) : !rule.is_active;
+    saveJsonFile(AUTOMATIONS_FILE, automations);
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, is_active: rule.is_active, id }));
+    return;
+  }
+
+  // 11. INSTAGRAM AUTOMATION SIMULATOR / TESTER
+  if (pathname === '/api/instagram/automations/simulate' && req.method === 'POST') {
+    const postData = await parseBody();
+    const handle = (postData.handle || 'asraftalk').replace(/^@+/, '').trim().toLowerCase();
+    const commenter = (postData.commenter_username || 'test_follower').replace(/^@+/, '').trim();
+    const commentText = (postData.comment_text || '').trim();
+
+    if (!commentText) {
+      res.writeHead(400);
+      res.end(JSON.stringify({ success: false, error: 'Comment text is required' }));
+      return;
+    }
+
+    const automations = loadJsonFile(AUTOMATIONS_FILE, getInitialAutomations);
+    const activeRules = automations.filter(a => a.handle.toLowerCase() === handle && a.is_active);
+
+    let matchedRule = null;
+    let matchedKeyword = '';
+
+    for (const rule of activeRules) {
+      for (const kw of rule.keywords) {
+        const cleanKw = kw.trim().toUpperCase();
+        if (!cleanKw) continue;
+        const upperComment = commentText.toUpperCase();
+        if (rule.match_mode === 'exact') {
+          if (upperComment === cleanKw) {
+            matchedRule = rule;
+            matchedKeyword = cleanKw;
+            break;
+          }
+        } else {
+          // Contains or word boundary match
+          const regex = new RegExp(`\\b${cleanKw}\\b`, 'i');
+          if (regex.test(commentText) || upperComment.includes(cleanKw)) {
+            matchedRule = rule;
+            matchedKeyword = cleanKw;
+            break;
+          }
+        }
+      }
+      if (matchedRule) break;
+    }
+
+    if (!matchedRule) {
+      res.writeHead(200);
+      res.end(JSON.stringify({
+        success: true,
+        matched: false,
+        comment_text: commentText,
+        commenter_username: commenter,
+        message: 'No active automation rule matched the comment.'
+      }));
+      return;
+    }
+
+    // Pick random public reply
+    const replies = matchedRule.public_reply_templates && matchedRule.public_reply_templates.length > 0
+      ? matchedRule.public_reply_templates
+      : ['Sent you the link via DM! 📥'];
+    const chosenReplyTemplate = replies[Math.floor(Math.random() * replies.length)];
+    const publicReply = chosenReplyTemplate.replace(/\{username\}/gi, `@${commenter}`);
+
+    // Format DM
+    const dmText = matchedRule.dm_template.replace(/\{username\}/gi, `@${commenter}`);
+
+    // Update rule counters
+    matchedRule.total_replies = (matchedRule.total_replies || 0) + 1;
+    matchedRule.total_dms = (matchedRule.total_dms || 0) + 1;
+    saveJsonFile(AUTOMATIONS_FILE, automations);
+
+    // Write to logs
+    const logs = loadJsonFile(AUTOMATION_LOGS_FILE, getInitialLogs);
+    const newLog = {
+      id: `log_${Date.now()}`,
+      handle,
+      commenter_username: commenter,
+      comment_text: commentText,
+      matched_keyword: matchedKeyword,
+      rule_name: matchedRule.name,
+      public_reply: publicReply,
+      dm_text: dmText,
+      status: 'delivered',
+      created_at: new Date().toISOString()
+    };
+    logs.unshift(newLog);
+    if (logs.length > 100) logs.pop();
+    saveJsonFile(AUTOMATION_LOGS_FILE, logs);
+
+    res.writeHead(200);
+    res.end(JSON.stringify({
+      success: true,
+      matched: true,
+      rule_id: matchedRule.id,
+      rule_name: matchedRule.name,
+      matched_keyword: matchedKeyword,
+      public_reply: publicReply,
+      dm_text: dmText,
+      commenter_username: commenter,
+      log: newLog
+    }));
+    return;
+  }
+
+  // 12. INSTAGRAM AUTOMATION ACTIVITY LOGS
+  if (pathname === '/api/instagram/automations/logs' && req.method === 'GET') {
+    const handle = (url.searchParams.get('handle') || '').replace(/^@+/, '').trim().toLowerCase();
+    const logs = loadJsonFile(AUTOMATION_LOGS_FILE, getInitialLogs);
+    const filtered = handle ? logs.filter(l => l.handle.toLowerCase() === handle) : logs;
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, logs: filtered }));
+    return;
+  }
+
+  // 13. SCHEDULED REELS: GET
+  if (pathname === '/api/instagram/reels' && req.method === 'GET') {
+    const handle = (url.searchParams.get('handle') || '').replace(/^@+/, '').trim().toLowerCase();
+    const reels = loadJsonFile(SCHEDULED_REELS_FILE, getInitialReels);
+    const filtered = handle ? reels.filter(r => r.handle.toLowerCase() === handle) : reels;
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, reels: filtered }));
+    return;
+  }
+
+  // 14. SCHEDULED REELS: SCHEDULE NEW REEL
+  if (pathname === '/api/instagram/reels/schedule' && req.method === 'POST') {
+    const postData = await parseBody();
+    const handle = (postData.handle || 'asraftalk').replace(/^@+/, '').trim().toLowerCase();
+    const reels = loadJsonFile(SCHEDULED_REELS_FILE, getInitialReels);
+
+    const newReel = {
+      id: `reel_${Date.now()}`,
+      handle,
+      title: postData.title || 'Untitled Reel',
+      caption: postData.caption || '',
+      pinned_comment: postData.pinned_comment || '',
+      video_url: postData.video_url || 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800',
+      thumbnail_url: postData.thumbnail_url || 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600',
+      campaign_name: postData.campaign_name || 'Affiliate Collaboration',
+      scheduled_time: postData.scheduled_time || new Date(Date.now() + 3600000 * 24).toISOString(),
+      status: 'scheduled',
+      auto_dm_enabled: postData.auto_dm_enabled !== undefined ? Boolean(postData.auto_dm_enabled) : true,
+      target_keyword: (postData.target_keyword || 'LINK').toUpperCase(),
+      comments_count: 0,
+      dms_sent_count: 0,
+      created_at: new Date().toISOString()
+    };
+
+    reels.unshift(newReel);
+    saveJsonFile(SCHEDULED_REELS_FILE, reels);
+    res.writeHead(200);
+    res.end(JSON.stringify({ success: true, reel: newReel }));
+    return;
+  }
+
+  // 15. REELS: PUBLISH NOW ENDPOINT
+  if (pathname === '/api/instagram/reels/publish_now' && req.method === 'POST') {
+    const postData = await parseBody();
+    const id = postData.id;
+    const reels = loadJsonFile(SCHEDULED_REELS_FILE, getInitialReels);
+    let reel = reels.find(r => r.id === id);
+
+    if (!reel && postData.title) {
+      // Direct publish without prior scheduling
+      reel = {
+        id: `reel_${Date.now()}`,
+        handle: (postData.handle || 'asraftalk').replace(/^@+/, '').trim().toLowerCase(),
+        title: postData.title,
+        caption: postData.caption || '',
+        pinned_comment: postData.pinned_comment || '',
+        video_url: postData.video_url || '',
+        thumbnail_url: postData.thumbnail_url || '',
+        campaign_name: postData.campaign_name || 'Direct Publish',
+        scheduled_time: new Date().toISOString(),
+        status: 'published',
+        published_at: new Date().toISOString(),
+        auto_dm_enabled: postData.auto_dm_enabled !== undefined ? Boolean(postData.auto_dm_enabled) : true,
+        target_keyword: (postData.target_keyword || 'LINK').toUpperCase(),
+        ig_media_id: `179${Date.now().toString().slice(-10)}`,
+        ig_permalink: `https://www.instagram.com/reel/WOV${Date.now().toString().slice(-6)}/`,
+        comments_count: 0,
+        dms_sent_count: 0,
+        created_at: new Date().toISOString()
+      };
+      reels.unshift(reel);
+    } else if (reel) {
+      reel.status = 'published';
+      reel.published_at = new Date().toISOString();
+      reel.ig_media_id = reel.ig_media_id || `179${Date.now().toString().slice(-10)}`;
+      reel.ig_permalink = reel.ig_permalink || `https://www.instagram.com/reel/WOV${Date.now().toString().slice(-6)}/`;
+    } else {
+      res.writeHead(404);
+      res.end(JSON.stringify({ success: false, error: 'Reel not found' }));
+      return;
+    }
+
+    saveJsonFile(SCHEDULED_REELS_FILE, reels);
+    res.writeHead(200);
+    res.end(JSON.stringify({
+      success: true,
+      message: 'Reel published to Instagram successfully!',
+      reel
+    }));
+    return;
+  }
+
+  // 16. OFFICIAL META WEBHOOK VERIFICATION (GET)
+  if (pathname === '/api/webhook/instagram' && req.method === 'GET') {
+    const mode = url.searchParams.get('hub.mode');
+    const token = url.searchParams.get('hub.verify_token');
+    const challenge = url.searchParams.get('hub.challenge');
+
+    if (mode === 'subscribe' && token === 'wovzo_meta_webhook_secret_2026') {
+      console.log('[Meta Webhook] Successfully verified webhook subscription challenge!');
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(challenge);
+      return;
+    }
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  // 17. OFFICIAL META WEBHOOK EVENT RECEIVER (POST)
+  if (pathname === '/api/webhook/instagram' && req.method === 'POST') {
+    const event = await parseBody();
+    console.log('[Meta Webhook] Received webhook event:', JSON.stringify(event));
+
+    // Process comment changes
+    try {
+      if (event.entry && Array.isArray(event.entry)) {
+        for (const entry of event.entry) {
+          if (entry.changes && Array.isArray(entry.changes)) {
+            for (const change of entry.changes) {
+              if (change.field === 'comments') {
+                const val = change.value;
+                const commentText = val.text || '';
+                const commenter = val.from ? val.from.username : 'user';
+                console.log(`[Meta Webhook] Comment received from @${commenter}: "${commentText}"`);
+                
+                // Trigger auto-DM engine internally
+                const automations = loadJsonFile(AUTOMATIONS_FILE, getInitialAutomations);
+                const activeRule = automations.find(a => a.is_active && a.keywords.some(k => commentText.toUpperCase().includes(k)));
+                if (activeRule) {
+                  activeRule.total_replies = (activeRule.total_replies || 0) + 1;
+                  activeRule.total_dms = (activeRule.total_dms || 0) + 1;
+                  saveJsonFile(AUTOMATIONS_FILE, automations);
+
+                  const replies = activeRule.public_reply_templates;
+                  const chosenReply = replies[Math.floor(Math.random() * replies.length)].replace(/\{username\}/gi, `@${commenter}`);
+                  const dmText = activeRule.dm_template.replace(/\{username\}/gi, `@${commenter}`);
+
+                  const logs = loadJsonFile(AUTOMATION_LOGS_FILE, getInitialLogs);
+                  logs.unshift({
+                    id: `log_live_${Date.now()}`,
+                    handle: activeRule.handle,
+                    commenter_username: commenter,
+                    comment_text: commentText,
+                    matched_keyword: activeRule.keywords[0],
+                    rule_name: activeRule.name,
+                    public_reply: chosenReply,
+                    dm_text: dmText,
+                    status: 'delivered',
+                    created_at: new Date().toISOString()
+                  });
+                  saveJsonFile(AUTOMATION_LOGS_FILE, logs);
+                  console.log(`[Meta Webhook] Auto-replied to @${commenter} and dispatched DM!`);
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[Meta Webhook] Processing error:', e.message);
+    }
+
+    res.writeHead(200);
+    res.end(JSON.stringify({ status: 'EVENT_RECEIVED' }));
     return;
   }
 

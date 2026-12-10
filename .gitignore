@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# runtime hosting data files
+public/.users_registry.json
+public/.wovzo_*.json
+public/.instagram_*.json
+public/.verification_challenges.json
+.instagram_*.json
+.wovzo_*.json

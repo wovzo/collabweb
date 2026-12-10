@@ -2,6 +2,18 @@
   RewriteEngine On
   RewriteBase /collab/
 
+  # Protect internal JSON data files from direct public browser access
+  RewriteRule (^|/)\..*\.json$ - [F,L]
+
+  # Route Meta OAuth callback explicitly to PHP handler
+  RewriteRule ^auth/instagram/callback/?$ auth/instagram/callback/index.php [L,QSA]
+  RewriteRule ^auth/instagram/callback/index\.php$ - [L]
+
+  # Route backend PHP APIs directly
+  RewriteRule ^verify_bio\.php$ - [L]
+  RewriteRule ^wovzo_api\.php$ - [L]
+  RewriteRule ^instagram_automation\.php$ - [L]
+
   # Existing files and directories serve directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
