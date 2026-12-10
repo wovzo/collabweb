@@ -30,7 +30,7 @@ jobs:
       - name: Normalize FTP remote directory
         id: ftp_dir
         run: |
-          DIR="${{ secrets.FTP_REMOTE_DIR }}"
+          DIR=$(printf '%s' "${{ secrets.FTP_REMOTE_DIR }}" | xargs)
           if [ -z "$DIR" ]; then
             DIR="/public_html/collab/"
           fi
@@ -50,20 +50,24 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_REMOTE_DIR: ${{ steps.ftp_dir.outputs.server_dir }}
         run: |
+          echo "FTP Root listing:"
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; set ftp:list-options -a; set net:timeout 15; cls -la /; quit" || true
+          echo "public_html listing (if any):"
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; set ftp:list-options -a; set net:timeout 15; cls -la /public_html/; quit" || true
+
           TARGET_DIR=""
-          for CANDIDATE in "$FTP_REMOTE_DIR" "/public_html/collab/" "/collab/" "/"; do
+          for CANDIDATE in "/collab/" "/public_html/collab/" "/" "/public_html/wovzo.com/collab/" "/wovzo.com/collab/" "$FTP_REMOTE_DIR"; do
             [ -z "$CANDIDATE" ] && continue
-            LIST_OUT=$(lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; set net:timeout 15; set net:max-retries 2; cls -1 \"$CANDIDATE\"; quit" 2>/dev/null || true)
-            if echo "$LIST_OUT" | grep -qxE '(.*/)?verify_bio\.php'; then
+            LIST_OUT=$(lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; set ftp:list-options -a; set net:timeout 15; set net:max-retries 2; cls -la \"$CANDIDATE\"; quit" 2>/dev/null || true)
+            if echo "$LIST_OUT" | grep -qE '(\.users_registry\.json|\.instagram_automations\.json|\.verification_challenges\.json|24407967)'; then
               TARGET_DIR="$CANDIDATE"
-              echo "Detected live web directory on FTP server: $TARGET_DIR"
+              echo "Detected REAL live wovzo.com/collab directory on FTP server: $TARGET_DIR"
               break
             fi
           done
           if [ -z "$TARGET_DIR" ]; then
-            TARGET_DIR="$FTP_REMOTE_DIR"
-            echo "Warning: verify_bio.php not found in candidates, falling back to $TARGET_DIR"
-            lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow no; set ftp:passive-mode true; cls -la /; quit" || true
+            echo "ERROR: Could not find live wovzo.com/collab runtime markers (.users_registry.json / .instagram_automations.json) in candidate directories."
+            exit 1
           fi
 
           lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<EOF
