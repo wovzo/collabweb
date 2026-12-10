@@ -49,6 +49,7 @@ if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
     $metaRedirectUri = 'https://wovzo.com/collab/auth/instagram/callback';
     $requestedMode = strtolower(isset($_GET['mode']) ? $_GET['mode'] : ($postData['mode'] ?? ''));
     $mode = ($action === 'auth_ig_automation' || $requestedMode === 'automation') ? 'automation' : 'signup';
+    $source = strtolower(isset($_GET['source']) ? $_GET['source'] : ($postData['source'] ?? ''));
     
     $stateObj = [
         'challengeId' => $challengeId,
@@ -56,6 +57,7 @@ if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
         'platform' => 'instagram',
         'accountType' => $accountType,
         'mode' => $mode,
+        'source' => $source,
         'ts' => time()
     ];
     $stateStr = rtrim(strtr(base64_encode(json_encode($stateObj)), '+/', '-_'), '=');

@@ -1,5 +1,7 @@
 <?php
 header('Content-Type: text/html; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 
 // Handle direct AJAX registration from this page
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_registered_account') {
@@ -66,6 +68,7 @@ $expectedHandle = strtolower(trim($state['handle'] ?? ''));
 $challengeId = $state['challengeId'] ?? '';
 $platform = $state['platform'] ?? 'instagram';
 $authMode = $state['mode'] ?? 'signup';
+$authSource = strtolower($state['source'] ?? '');
 
 $authenticatedUsername = null;
 $platformAccountId = null;
@@ -335,14 +338,36 @@ if (!empty($accessToken)) {
     </div>
 
     <?php if ($authMode === 'automation'): ?>
+      <?php $deepLinkUrl = 'wovzocollab://ig-connected?handle=' . urlencode($authenticatedUsername); ?>
       <div style="background:#0F172A;border:1px solid #334155;border-radius:16px;padding:22px 18px;text-align:center;">
         <p style="font-size:13px;color:#CBD5E1;margin-bottom:16px;line-height:1.5;">
           Your live Reels, Comment Replies, and Instant Auto-DM permissions are now active on Wovzo Studio.
         </p>
-        <button onclick="window.close()" class="btn" style="background:#10B981;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;">
+        <a id="returnToAppLink" href="<?= htmlspecialchars($deepLinkUrl) ?>" class="btn" style="display:block;text-decoration:none;background:#10B981;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;margin-bottom:10px;">
           Return to Wovzo App &rarr;
+        </a>
+        <button onclick="tryCloseTab()" class="btn" style="background:#334155;color:#E2E8F0;font-size:12.5px;padding:10px;font-weight:600;cursor:pointer;">
+          Done (Close Browser Tab)
         </button>
       </div>
+      <script>
+        function tryCloseTab() {
+          try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ type: 'WOVZO_IG_AUTOMATION_CONNECTED', handle: <?= json_encode($authenticatedUsername) ?> }, '*'); } } catch (_) {}
+          try { window.close(); } catch (_) {}
+        }
+        (function autoReturn() {
+          var src = <?= json_encode($authSource) ?>;
+          var isMobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+          try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ type: 'WOVZO_IG_AUTOMATION_CONNECTED', handle: <?= json_encode($authenticatedUsername) ?> }, '*'); } } catch (_) {}
+          if (src === 'app' || (src !== 'web' && isMobileUa)) {
+            setTimeout(function() {
+              window.location.href = <?= json_encode($deepLinkUrl) ?>;
+            }, 500);
+          } else if (src === 'web') {
+            setTimeout(function() { try { window.close(); } catch (_) {} }, 900);
+          }
+        })();
+      </script>
     <?php else: ?>
     <!-- Direct Account Creation Form -->
     <div style="background:#0F172A;border:1px solid #334155;border-radius:16px;padding:20px 18px;text-align:left;">
