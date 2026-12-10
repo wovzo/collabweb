@@ -497,55 +497,87 @@ if ($action === 'get_logs') {
 if ($action === 'get_reels') {
     $liveReels = [];
     $igError = null;
+    $igDebug = [];
 
     if ($igConnected && !empty($tokenRec['access_token'])) {
         $accessToken = $tokenRec['access_token'];
         $igUserId = trim((string)($tokenRec['ig_user_id'] ?? ''));
 
+        // Resolve canonical user_id (ASID vs IGID) when using Instagram Login tokens
+        $resolvedIds = [];
+        if (!empty($igUserId)) $resolvedIds[] = $igUserId;
+
+        foreach ([
+            "https://graph.instagram.com/v21.0/me?fields=id,user_id,username&access_token=" . urlencode($accessToken),
+            "https://graph.instagram.com/me?fields=id,user_id,username&access_token=" . urlencode($accessToken),
+        ] as $meUrl) {
+            $meResp = ig_http_get($meUrl);
+            $safePath = parse_url($meUrl, PHP_URL_HOST) . parse_url($meUrl, PHP_URL_PATH);
+            $igDebug[] = "$safePath -> HTTP {$meResp['code']} " . ($meResp['body']['error']['message'] ?? ('id=' . ($meResp['body']['id'] ?? '') . ',uid=' . ($meResp['body']['user_id'] ?? '')));
+            if ($meResp['code'] >= 200 && $meResp['code'] < 300) {
+                if (!empty($meResp['body']['user_id'])) {
+                    array_unshift($resolvedIds, (string)$meResp['body']['user_id']);
+                }
+                if (!empty($meResp['body']['id'])) {
+                    $resolvedIds[] = (string)$meResp['body']['id'];
+                }
+                break;
+            }
+        }
+        $resolvedIds = array_values(array_unique(array_filter($resolvedIds)));
+
         $candidateUrls = [];
-        if (!empty($igUserId)) {
-            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$igUserId}/media?" . http_build_query([
+        foreach ($resolvedIds as $rid) {
+            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$rid}/media?" . http_build_query([
                 'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
                 'limit'        => 25,
                 'access_token' => $accessToken,
             ]);
-            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$igUserId}/media?" . http_build_query([
-                'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp',
-                'limit'        => 25,
-                'access_token' => $accessToken,
-            ]);
-            $candidateUrls[] = "https://graph.instagram.com/{$igUserId}/media?" . http_build_query([
+            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$rid}/media?" . http_build_query([
                 'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
                 'limit'        => 25,
                 'access_token' => $accessToken,
             ]);
+            $candidateUrls[] = "https://graph.facebook.com/v21.0/{$rid}/media?" . http_build_query([
+                'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
+                'limit'        => 25,
+                'access_token' => $accessToken,
+            ]);
         }
-        $candidateUrls[] = "https://graph.instagram.com/me/media?" . http_build_query([
-            'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp',
-            'limit'        => 25,
-            'access_token' => $accessToken,
-        ]);
+        $candidateUrls[] = "https://graph.instagram.com/v21.0/me?fields=" . urlencode('media.limit(25){id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count}') . "&access_token=" . urlencode($accessToken);
+        $candidateUrls[] = "https://graph.instagram.com/v21.0/me?fields=" . urlencode('media.limit(25){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp}') . "&access_token=" . urlencode($accessToken);
         $candidateUrls[] = "https://graph.instagram.com/me/media?" . http_build_query([
             'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
             'limit'        => 25,
             'access_token' => $accessToken,
         ]);
 
-        $resp = null;
+        $mediaItems = null;
         foreach ($candidateUrls as $mediaUrl) {
             $tryResp = ig_http_get($mediaUrl);
-            if ($tryResp['code'] >= 200 && $tryResp['code'] < 300 && isset($tryResp['body']['data'])) {
-                $resp = $tryResp;
-                $igError = null;
-                break;
+            $safePath = parse_url($mediaUrl, PHP_URL_HOST) . parse_url($mediaUrl, PHP_URL_PATH);
+            $errMsg = $tryResp['body']['error']['message'] ?? '';
+            $igDebug[] = "$safePath -> HTTP {$tryResp['code']} $errMsg";
+
+            if ($tryResp['code'] >= 200 && $tryResp['code'] < 300) {
+                if (isset($tryResp['body']['data']) && is_array($tryResp['body']['data'])) {
+                    $mediaItems = $tryResp['body']['data'];
+                    $igError = null;
+                    break;
+                }
+                if (isset($tryResp['body']['media']['data']) && is_array($tryResp['body']['media']['data'])) {
+                    $mediaItems = $tryResp['body']['media']['data'];
+                    $igError = null;
+                    break;
+                }
             }
-            if (!empty($tryResp['body']['error']['message'])) {
-                $igError = $tryResp['body']['error']['message'];
+            if (!empty($errMsg)) {
+                $igError = $errMsg;
             }
         }
 
-        if ($resp && !empty($resp['body']['data'])) {
-            foreach ($resp['body']['data'] as $m) {
+        if (is_array($mediaItems)) {
+            foreach ($mediaItems as $m) {
                 $mType = strtoupper($m['media_product_type'] ?? $m['media_type'] ?? 'REELS');
                 $caption = trim((string)($m['caption'] ?? ''));
                 $firstLine = $caption !== '' ? trim(explode("\n", $caption)[0]) : ($mType === 'REELS' || $mType === 'VIDEO' ? 'Instagram Reel' : 'Instagram Post');
@@ -586,6 +618,7 @@ if ($action === 'get_reels') {
         'success'      => true,
         'ig_connected' => $igConnected,
         'ig_error'     => $igError,
+        'ig_debug'     => empty($liveReels) ? $igDebug : [],
         'reels'        => $merged,
     ]);
     exit;
