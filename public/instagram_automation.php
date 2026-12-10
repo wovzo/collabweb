@@ -499,24 +499,63 @@ if ($action === 'get_reels') {
     $igError = null;
 
     if ($igConnected && !empty($tokenRec['access_token'])) {
-        $mediaUrl = "https://graph.instagram.com/v21.0/me/media?" . http_build_query([
-            'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
+        $accessToken = $tokenRec['access_token'];
+        $igUserId = trim((string)($tokenRec['ig_user_id'] ?? ''));
+
+        $candidateUrls = [];
+        if (!empty($igUserId)) {
+            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$igUserId}/media?" . http_build_query([
+                'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count,like_count',
+                'limit'        => 25,
+                'access_token' => $accessToken,
+            ]);
+            $candidateUrls[] = "https://graph.instagram.com/v21.0/{$igUserId}/media?" . http_build_query([
+                'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp',
+                'limit'        => 25,
+                'access_token' => $accessToken,
+            ]);
+            $candidateUrls[] = "https://graph.instagram.com/{$igUserId}/media?" . http_build_query([
+                'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
+                'limit'        => 25,
+                'access_token' => $accessToken,
+            ]);
+        }
+        $candidateUrls[] = "https://graph.instagram.com/me/media?" . http_build_query([
+            'fields'       => 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp',
             'limit'        => 25,
-            'access_token' => $tokenRec['access_token'],
+            'access_token' => $accessToken,
         ]);
-        $resp = ig_http_get($mediaUrl);
-        if ($resp['code'] >= 200 && $resp['code'] < 300 && !empty($resp['body']['data'])) {
+        $candidateUrls[] = "https://graph.instagram.com/me/media?" . http_build_query([
+            'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
+            'limit'        => 25,
+            'access_token' => $accessToken,
+        ]);
+
+        $resp = null;
+        foreach ($candidateUrls as $mediaUrl) {
+            $tryResp = ig_http_get($mediaUrl);
+            if ($tryResp['code'] >= 200 && $tryResp['code'] < 300 && isset($tryResp['body']['data'])) {
+                $resp = $tryResp;
+                $igError = null;
+                break;
+            }
+            if (!empty($tryResp['body']['error']['message'])) {
+                $igError = $tryResp['body']['error']['message'];
+            }
+        }
+
+        if ($resp && !empty($resp['body']['data'])) {
             foreach ($resp['body']['data'] as $m) {
-                $mType = strtoupper($m['media_product_type'] ?? $m['media_type'] ?? '');
-                if ($mType !== 'REELS' && $mType !== 'VIDEO') continue;
+                $mType = strtoupper($m['media_product_type'] ?? $m['media_type'] ?? 'REELS');
                 $caption = trim((string)($m['caption'] ?? ''));
-                $firstLine = $caption !== '' ? trim(explode("\n", $caption)[0]) : 'Instagram Reel';
+                $firstLine = $caption !== '' ? trim(explode("\n", $caption)[0]) : ($mType === 'REELS' || $mType === 'VIDEO' ? 'Instagram Reel' : 'Instagram Post');
                 if (mb_strlen($firstLine) > 65) $firstLine = mb_substr($firstLine, 0, 62) . '...';
 
                 $liveReels[] = [
                     'id'              => $m['id'],
                     'ig_media_id'     => $m['id'],
                     'handle'          => $handle,
+                    'media_type'      => $mType,
                     'title'           => $firstLine,
                     'caption'         => $caption,
                     'thumbnail_url'   => $m['thumbnail_url'] ?? $m['media_url'] ?? '',
@@ -529,8 +568,6 @@ if ($action === 'get_reels') {
                     'source'          => 'meta_graph_api',
                 ];
             }
-        } elseif (!empty($resp['body']['error']['message'])) {
-            $igError = $resp['body']['error']['message'];
         }
     }
 
