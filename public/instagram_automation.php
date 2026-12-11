@@ -211,6 +211,42 @@ function build_tracked_url($clicksFile, $destUrl, $ruleId, $handle) {
     return 'https://wovzo.com/collab/instagram_automation.php?action=track_click&tid=' . $tid;
 }
 
+function split_generic_card_text($text) {
+    $clean = trim(preg_replace("/\r\n|\r/", "\n", (string)$text));
+    if ($clean === '') return ['Here is your link!', ''];
+    $lines = array_values(array_filter(array_map('trim', explode("\n", $clean)), fn($l) => $l !== ''));
+    if (count($lines) >= 2) {
+        $title = $lines[0];
+        $sub = implode(' ', array_slice($lines, 1));
+        if (mb_strlen($title) > 80) {
+            $overflow = trim(mb_substr($title, 77));
+            $cut = mb_substr($title, 0, 77);
+            $sp = mb_strrpos($cut, ' ');
+            if ($sp !== false && $sp > 35) {
+                $overflow = trim(mb_substr($title, $sp));
+                $title = trim(mb_substr($title, 0, $sp));
+            } else {
+                $title = trim($cut);
+            }
+            $sub = trim($overflow . ' ' . $sub);
+        }
+        return [mb_substr($title, 0, 80), mb_substr(trim($sub), 0, 80)];
+    }
+    $single = $lines[0];
+    if (mb_strlen($single) <= 80) {
+        return [$single, ''];
+    }
+    $chunk = mb_substr($single, 0, 80);
+    $sp = mb_strrpos($chunk, ' ');
+    $splitAt = ($sp !== false && $sp > 35) ? $sp : 80;
+    $title = trim(mb_substr($single, 0, $splitAt));
+    $sub = trim(mb_substr($single, $splitAt));
+    if (mb_strlen($sub) > 80) {
+        $sub = trim(mb_substr($sub, 0, 77)) . '...';
+    }
+    return [$title, $sub];
+}
+
 function send_instagram_dm($accessToken, $igUserId, $recipient, $dmText, $rule, $clicksFile, $seedStr = '') {
     $finalText = trim((string)$dmText);
     if (!isset($rule['account_safety']) || !empty($rule['account_safety'])) {
@@ -218,6 +254,7 @@ function send_instagram_dm($accessToken, $igUserId, $recipient, $dmText, $rule, 
     }
 
     $dmType = $rule['dm_type'] ?? 'text_button';
+    $dmImageUrl = trim((string)($rule['dm_image_url'] ?? ''));
     $buttons = (is_array($rule['dm_buttons'] ?? null)) ? $rule['dm_buttons'] : [];
     $trackClicks = !empty($rule['track_clicks']);
     $ruleId = $rule['id'] ?? '';
@@ -239,7 +276,47 @@ function send_instagram_dm($accessToken, $igUserId, $recipient, $dmText, $rule, 
     }
 
     $dmRes = null;
-    if ($dmType === 'text_button' && !empty($formattedButtons)) {
+    if ($dmType === 'text_image_button' && $dmImageUrl !== '') {
+        if (stripos($dmImageUrl, 'http://') === 0) {
+            $dmImageUrl = 'https://' . substr($dmImageUrl, 7);
+        } elseif (!preg_match('#^https://#i', $dmImageUrl)) {
+            $dmImageUrl = 'https://' . ltrim($dmImageUrl, '/');
+        }
+        list($cardTitle, $cardSub) = split_generic_card_text($finalText);
+        $element = [
+            'title'     => $cardTitle,
+            'image_url' => $dmImageUrl,
+        ];
+        if ($cardSub !== '') {
+            $element['subtitle'] = $cardSub;
+        }
+        if (!empty($formattedButtons)) {
+            $element['buttons'] = $formattedButtons;
+            $element['default_action'] = [
+                'type' => 'web_url',
+                'url'  => $formattedButtons[0]['url'],
+            ];
+        }
+        $genPayload = [
+            'recipient' => $recipient,
+            'message'   => [
+                'attachment' => [
+                    'type'    => 'template',
+                    'payload' => [
+                        'template_type' => 'generic',
+                        'elements'      => [$element],
+                    ],
+                ],
+            ],
+        ];
+        $dmRes = ig_http_post_json("https://graph.instagram.com/v21.0/me/messages", $genPayload, ['Authorization: Bearer ' . $accessToken]);
+        if ($dmRes['code'] < 200 || $dmRes['code'] >= 300) {
+            // If generic card fails (e.g. unreachable image URL), gracefully fall through to Button Template / Plain Text
+            $dmRes = null;
+        }
+    }
+
+    if ($dmRes === null && ($dmType === 'text_button' || $dmType === 'text_image_button') && !empty($formattedButtons)) {
         $tplPayload = [
             'recipient' => $recipient,
             'message'   => [
@@ -309,7 +386,7 @@ function format_dm_variables($template, $commenter, $matchedKw, $matchedRule, $c
         [$commenter ? "@$commenter" : 'there', $handle, $firstName, $matchedKw, $coupon, $trackedAff],
         (string)$template
     );
-    $isButtonMode = (($matchedRule['dm_type'] ?? 'text_button') === 'text_button') && !empty($matchedRule['dm_buttons']);
+    $isButtonMode = in_array($matchedRule['dm_type'] ?? 'text_button', ['text_button', 'text_image_button'], true) && !empty($matchedRule['dm_buttons']);
     if (!$isButtonMode && $affLink !== '' && stripos($out, $affLink) === false && ($trackedAff === '' || stripos($out, $trackedAff) === false)) {
         $out = trim($out) . "\n" . $trackedAff;
     }
@@ -757,6 +834,60 @@ if ($action === 'track_click') {
 }
 
 // ------------------------------------------------------------------
+// 0.05 SERVE & UPLOAD DM CARD IMAGES (.dm_media/)
+// ------------------------------------------------------------------
+if ($action === 'dm_media') {
+    $file = preg_replace('/[^a-zA-Z0-9._-]/', '', (string)($_GET['file'] ?? ''));
+    $path = $DATA_DIR . '/.dm_media/' . $file;
+    if ($file !== '' && file_exists($path) && is_file($path)) {
+        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        $mime = ($ext === 'png') ? 'image/png' : (($ext === 'webp') ? 'image/webp' : 'image/jpeg');
+        header('Content-Type: ' . $mime);
+        header('Cross-Origin-Resource-Policy: cross-origin');
+        header('Cache-Control: public, max-age=2592000');
+        readfile($path);
+        exit;
+    }
+    http_response_code(404);
+    exit;
+}
+
+if ($action === 'upload_dm_image') {
+    $b64 = (string)($body['image_base64'] ?? '');
+    if ($b64 === '') {
+        echo json_encode(['success' => false, 'error' => 'Missing image_base64']);
+        exit;
+    }
+    if (preg_match('#^data:image/([a-zA-Z0-9]+);base64,#i', $b64, $m)) {
+        $ext = strtolower($m[1]);
+        $b64 = substr($b64, strlen($m[0]));
+    } else {
+        $ext = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)($body['ext'] ?? 'jpg')));
+    }
+    if ($ext === 'jpeg') $ext = 'jpg';
+    if (!in_array($ext, ['jpg', 'png', 'webp'], true)) $ext = 'jpg';
+    $rawBytes = base64_decode($b64, true);
+    if ($rawBytes === false || strlen($rawBytes) < 100 || strlen($rawBytes) > 8 * 1024 * 1024) {
+        echo json_encode(['success' => false, 'error' => 'Invalid or oversized image (max 8MB)']);
+        exit;
+    }
+    $mediaDir = $DATA_DIR . '/.dm_media';
+    if (!is_dir($mediaDir)) {
+        @mkdir($mediaDir, 0755, true);
+    }
+    $filename = 'dm_' . time() . '_' . substr(md5($rawBytes), 0, 8) . '.' . $ext;
+    if (@file_put_contents($mediaDir . '/' . $filename, $rawBytes) === false) {
+        echo json_encode(['success' => false, 'error' => 'Failed to store uploaded image']);
+        exit;
+    }
+    echo json_encode([
+        'success' => true,
+        'url'     => 'https://wovzo.com/collab/instagram_automation.php?action=dm_media&file=' . $filename,
+    ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
 // 0.1 CORS-SAFE INSTAGRAM THUMBNAIL PROXY (For Flutter Web Canvas/IMG)
 // ------------------------------------------------------------------
 if ($action === 'thumb_proxy') {
@@ -1149,6 +1280,7 @@ if ($action === 'save_automation') {
         'ask_email'                => !empty($body['ask_email']),
         'ask_email_text'           => trim((string)($body['ask_email_text'] ?? '')),
         'dm_type'                  => (string)($body['dm_type'] ?? 'text_button'),
+        'dm_image_url'             => trim((string)($body['dm_image_url'] ?? '')),
         'dm_buttons'               => $cleanButtons,
         'track_clicks'             => !isset($body['track_clicks']) || !empty($body['track_clicks']),
         'account_safety'           => !isset($body['account_safety']) || !empty($body['account_safety']),
