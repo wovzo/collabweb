@@ -226,6 +226,18 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
     $matchedIdx = null;
     $matchedKw = '';
     foreach ($candidates as $idx) {
+        // Check excluded keywords first
+        $excluded = $rules[$idx]['excluded_keywords'] ?? [];
+        $isExcluded = false;
+        foreach ((array)$excluded as $exKw) {
+            $cleanEx = trim((string)$exKw);
+            if ($cleanEx !== '' && stripos($commentText, $cleanEx) !== false) {
+                $isExcluded = true;
+                break;
+            }
+        }
+        if ($isExcluded) continue;
+
         $mode = $rules[$idx]['match_mode'] ?? 'contains';
         if ($mode === 'any') {
             $matchedIdx = $idx;
@@ -282,19 +294,22 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
     }
     $dmText = trim($dmText);
 
+    $autoReplyEnabled = !isset($matchedRule['auto_reply_enabled']) || !empty($matchedRule['auto_reply_enabled']);
     $accessToken = $tokenRec['access_token'] ?? '';
-    $replyStatus = 'no_token';
+    $replyStatus = $autoReplyEnabled ? 'no_token' : 'skipped';
     $dmStatus    = 'no_token';
 
     if (!empty($accessToken)) {
-        // 1. Real Public Comment Reply via Meta Graph API
-        $repRes = ig_http_post_form(
-            "https://graph.instagram.com/v21.0/{$commentId}/replies",
-            ['message' => $publicReply, 'access_token' => $accessToken]
-        );
-        $replyStatus = ($repRes['code'] >= 200 && $repRes['code'] < 300)
-            ? 'sent'
-            : ('failed_' . $repRes['code'] . ': ' . ($repRes['body']['error']['message'] ?? ''));
+        // 1. Real Public Comment Reply via Meta Graph API (when Auto-Reply is enabled)
+        if ($autoReplyEnabled) {
+            $repRes = ig_http_post_form(
+                "https://graph.instagram.com/v21.0/{$commentId}/replies",
+                ['message' => $publicReply, 'access_token' => $accessToken]
+            );
+            $replyStatus = ($repRes['code'] >= 200 && $repRes['code'] < 300)
+                ? 'sent'
+                : ('failed_' . $repRes['code'] . ': ' . ($repRes['body']['error']['message'] ?? ''));
+        }
 
         // 2. Real Private Reply DM triggered by comment_id via Meta Messaging API
         if (!empty($dmText)) {
@@ -542,6 +557,11 @@ if ($action === 'save_automation') {
         }
     }
 
+    $rawExcluded = $body['excluded_keywords'] ?? [];
+    $excludedKeywords = is_string($rawExcluded)
+        ? array_values(array_filter(array_map('trim', explode(',', strtoupper($rawExcluded)))))
+        : array_values(array_filter(array_map('strtoupper', array_map('trim', (array)$rawExcluded))));
+
     $newRule = [
         'id'                       => $ruleId,
         'handle'                   => $handle,
@@ -552,7 +572,9 @@ if ($action === 'save_automation') {
         'target_reel_title'        => $body['target_reel_title'] ?? ($targetMediaId === 'NEXT' ? 'Next Post/Reel' : 'All Reels & Posts'),
         'target_reel_thumbnail'    => $body['target_reel_thumbnail'] ?? '',
         'keywords'                 => $keywords,
+        'excluded_keywords'        => $excludedKeywords,
         'match_mode'               => $body['match_mode'] ?? 'contains',
+        'auto_reply_enabled'       => isset($body['auto_reply_enabled']) ? (bool)$body['auto_reply_enabled'] : true,
         'is_active'                => isset($body['is_active']) ? (bool)$body['is_active'] : true,
         'public_reply_templates'   => $publicReplies,
         'dm_template'              => $body['dm_template'] ?? '',
