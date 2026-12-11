@@ -172,7 +172,7 @@ function maybe_upgrade_ig_token($tokensFile, $tokenRec) {
     return $tokenRec;
 }
 
-function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, $sourceTag = 'meta_webhook_live') {
+function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, $sourceTag = 'meta_webhook_live', $mediaMeta = []) {
     if (empty($commentId) || empty($commentText)) return false;
 
     // Prevent processing the creator's own reply
@@ -187,26 +187,54 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
         }
     }
 
-    // Prioritize rules targeting this exact Reel, fallback to ALL rules for this handle
-    $candidates = [];
+    $accessToken = $tokenRec['access_token'] ?? '';
+    $resolvedMediaTs = !empty($mediaMeta['timestamp']) ? strtotime((string)$mediaMeta['timestamp']) : 0;
+
+    // Prioritize: Specific Reel > Next Post/Reel > Any Post/Reel
+    $specificCandidates = [];
+    $nextCandidates = [];
+    $anyCandidates = [];
     foreach ($rules as $idx => $r) {
         if (empty($r['is_active'])) continue;
         if (!empty($acctHandle) && strtolower($r['handle'] ?? '') !== strtolower($acctHandle)) continue;
-        $rm = $r['target_media_id'] ?? 'ALL';
+        $rm = (string)($r['target_media_id'] ?? 'ALL');
         if (!empty($mediaId) && $rm === $mediaId) {
-            array_unshift($candidates, $idx);
+            $specificCandidates[] = $idx;
+        } elseif ($rm === 'NEXT' && !empty($mediaId)) {
+            $baselineId = (string)($r['baseline_latest_media_id'] ?? '');
+            if ($baselineId !== '' && $baselineId === $mediaId) {
+                continue;
+            }
+            if ($resolvedMediaTs === 0 && !empty($accessToken)) {
+                $mInfo = ig_http_get("https://graph.instagram.com/v21.0/{$mediaId}?fields=id,timestamp,caption,thumbnail_url,media_url", ['Authorization: Bearer ' . $accessToken]);
+                if (!empty($mInfo['body']['timestamp'])) {
+                    $resolvedMediaTs = strtotime((string)$mInfo['body']['timestamp']);
+                    $mediaMeta = array_merge($mediaMeta, $mInfo['body']);
+                }
+            }
+            $ruleCreatedTs = !empty($r['created_at']) ? strtotime((string)$r['created_at']) : 0;
+            if ($resolvedMediaTs > 0 && $ruleCreatedTs > 0 && $resolvedMediaTs < ($ruleCreatedTs - 15)) {
+                continue;
+            }
+            $nextCandidates[] = $idx;
         } elseif ($rm === 'ALL') {
-            $candidates[] = $idx;
+            $anyCandidates[] = $idx;
         }
     }
+    $candidates = array_merge($specificCandidates, $nextCandidates, $anyCandidates);
 
     $matchedIdx = null;
     $matchedKw = '';
     foreach ($candidates as $idx) {
+        $mode = $rules[$idx]['match_mode'] ?? 'contains';
+        if ($mode === 'any') {
+            $matchedIdx = $idx;
+            $matchedKw = 'ANY_COMMENT';
+            break;
+        }
         foreach (($rules[$idx]['keywords'] ?? []) as $kw) {
             $cleanKw = strtoupper(trim((string)$kw));
             if ($cleanKw === '') continue;
-            $mode = $rules[$idx]['match_mode'] ?? 'contains';
             $hit = ($mode === 'exact')
                 ? (strtoupper($commentText) === $cleanKw)
                 : (stripos($commentText, $cleanKw) !== false);
@@ -221,6 +249,22 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
     if ($matchedIdx === null) return false;
 
     $matchedRule = &$rules[$matchedIdx];
+    // Lock "Next Post/Reel" rule onto this newly detected Post/Reel once triggered
+    if (($matchedRule['target_media_id'] ?? '') === 'NEXT' && !empty($mediaId)) {
+        $matchedRule['target_media_id'] = $mediaId;
+        $matchedRule['target_mode'] = 'next_bound';
+        if (!empty($mediaMeta['caption'])) {
+            $cap = trim((string)$mediaMeta['caption']);
+            $firstLine = trim(explode("\n", $cap)[0]);
+            if (mb_strlen($firstLine) > 65) $firstLine = mb_substr($firstLine, 0, 62) . '...';
+            if ($firstLine !== '') $matchedRule['target_reel_title'] = $firstLine;
+        } else {
+            $matchedRule['target_reel_title'] = 'Next Post (Bound)';
+        }
+        if (!empty($mediaMeta['thumbnail_url']) || !empty($mediaMeta['media_url'])) {
+            $matchedRule['target_reel_thumbnail'] = $mediaMeta['thumbnail_url'] ?? $mediaMeta['media_url'] ?? '';
+        }
+    }
     $replies = !empty($matchedRule['public_reply_templates'])
         ? $matchedRule['public_reply_templates']
         : ['Sent you the link via DM!'];
@@ -488,24 +532,36 @@ if ($action === 'save_automation') {
     $rawReplies = $body['public_reply_templates'] ?? (!empty($body['public_reply']) ? [$body['public_reply']] : ['Sent you the link via DM!']);
     $publicReplies = is_array($rawReplies) && count($rawReplies) > 0 ? $rawReplies : ['Sent you the link via DM!'];
 
+    $targetMediaId = $body['target_media_id'] ?? 'ALL';
+    $targetMode = $body['target_mode'] ?? ($targetMediaId === 'ALL' ? 'any' : ($targetMediaId === 'NEXT' ? 'next' : 'specific'));
+    $baselineLatestId = trim((string)($body['baseline_latest_media_id'] ?? ''));
+    if ($targetMediaId === 'NEXT' && $baselineLatestId === '' && $igConnected && !empty($tokenRec['access_token'])) {
+        $latestResp = ig_http_get("https://graph.instagram.com/v21.0/me/media?fields=id&limit=1", ['Authorization: Bearer ' . $tokenRec['access_token']]);
+        if (!empty($latestResp['body']['data'][0]['id'])) {
+            $baselineLatestId = (string)$latestResp['body']['data'][0]['id'];
+        }
+    }
+
     $newRule = [
-        'id'                    => $ruleId,
-        'handle'                => $handle,
-        'name'                  => trim($body['name'] ?? 'Auto-DM Rule'),
-        'target_media_id'       => $body['target_media_id'] ?? 'ALL',
-        'target_reel_title'     => $body['target_reel_title'] ?? 'All Reels & Posts',
-        'target_reel_thumbnail' => $body['target_reel_thumbnail'] ?? '',
-        'keywords'              => $keywords,
-        'match_mode'            => $body['match_mode'] ?? 'contains',
-        'is_active'             => isset($body['is_active']) ? (bool)$body['is_active'] : true,
-        'public_reply_templates'=> $publicReplies,
-        'dm_template'           => $body['dm_template'] ?? '',
-        'affiliate_link'        => $body['affiliate_link'] ?? '',
-        'coupon_code'           => $body['coupon_code'] ?? '',
-        'total_replies'         => $existingIndex >= 0 ? ($rules[$existingIndex]['total_replies'] ?? 0) : 0,
-        'total_dms'             => $existingIndex >= 0 ? ($rules[$existingIndex]['total_dms'] ?? 0) : 0,
-        'created_at'            => $existingIndex >= 0 ? ($rules[$existingIndex]['created_at'] ?? date('c')) : date('c'),
-        'updated_at'            => date('c'),
+        'id'                       => $ruleId,
+        'handle'                   => $handle,
+        'name'                     => trim($body['name'] ?? 'Auto-DM Rule'),
+        'target_mode'              => $targetMode,
+        'target_media_id'          => $targetMediaId,
+        'baseline_latest_media_id' => $baselineLatestId,
+        'target_reel_title'        => $body['target_reel_title'] ?? ($targetMediaId === 'NEXT' ? 'Next Post/Reel' : 'All Reels & Posts'),
+        'target_reel_thumbnail'    => $body['target_reel_thumbnail'] ?? '',
+        'keywords'                 => $keywords,
+        'match_mode'               => $body['match_mode'] ?? 'contains',
+        'is_active'                => isset($body['is_active']) ? (bool)$body['is_active'] : true,
+        'public_reply_templates'   => $publicReplies,
+        'dm_template'              => $body['dm_template'] ?? '',
+        'affiliate_link'           => $body['affiliate_link'] ?? '',
+        'coupon_code'              => $body['coupon_code'] ?? '',
+        'total_replies'            => $existingIndex >= 0 ? ($rules[$existingIndex]['total_replies'] ?? 0) : 0,
+        'total_dms'                => $existingIndex >= 0 ? ($rules[$existingIndex]['total_dms'] ?? 0) : 0,
+        'created_at'               => $existingIndex >= 0 ? ($rules[$existingIndex]['created_at'] ?? date('c')) : date('c'),
+        'updated_at'               => date('c'),
     ];
 
     if ($existingIndex >= 0) {
@@ -583,6 +639,11 @@ if ($action === 'simulate_automation') {
 
     foreach ($candidateIndices as $idx) {
         $rule = $rules[$idx];
+        if (($rule['match_mode'] ?? 'contains') === 'any') {
+            $matchedRule = $rule;
+            $matchedKeyword = 'ANY_COMMENT';
+            break;
+        }
         foreach (($rule['keywords'] ?? []) as $kw) {
             $cleanKw = strtoupper(trim((string)$kw));
             if (!$cleanKw) continue;
@@ -669,25 +730,30 @@ if ($action === 'scan_comments') {
         $igUserId = (string)($curTokenRec['ig_user_id'] ?? '');
 
         $mediaIds = [];
-        $hasAllRule = false;
+        $mediaMetaById = [];
+        $hasAllOrNextRule = false;
         foreach ($rules as $r) {
             if (empty($r['is_active']) || strtolower($r['handle'] ?? '') !== $curHandle) continue;
             $rm = (string)($r['target_media_id'] ?? 'ALL');
-            if ($rm === 'ALL' || $rm === '') {
-                $hasAllRule = true;
+            if ($rm === 'ALL' || $rm === 'NEXT' || $rm === '') {
+                $hasAllOrNextRule = true;
             } elseif (ctype_digit($rm)) {
                 $mediaIds[] = $rm;
             }
         }
 
-        if ($hasAllRule) {
+        if ($hasAllOrNextRule) {
             $mResp = ig_http_get(
-                "https://graph.instagram.com/v21.0/me/media?fields=id&limit=5",
+                "https://graph.instagram.com/v21.0/me/media?fields=id,timestamp,caption,thumbnail_url,media_url&limit=8",
                 ['Authorization: Bearer ' . $accessToken]
             );
             if (!empty($mResp['body']['data'])) {
                 foreach ($mResp['body']['data'] as $m) {
-                    if (!empty($m['id'])) $mediaIds[] = (string)$m['id'];
+                    if (!empty($m['id'])) {
+                        $mid = (string)$m['id'];
+                        $mediaIds[] = $mid;
+                        $mediaMetaById[$mid] = $m;
+                    }
                 }
             }
         }
@@ -712,7 +778,7 @@ if ($action === 'scan_comments') {
                 $cId = (string)($c['id'] ?? '');
                 $cText = trim((string)($c['text'] ?? ''));
                 $cUser = (string)($c['username'] ?? $c['from']['username'] ?? '');
-                if (process_instagram_comment($rules, $logs, $curTokenRec, $curHandle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync')) {
+                if (process_instagram_comment($rules, $logs, $curTokenRec, $curHandle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync', $mediaMetaById[$mId] ?? [])) {
                     $triggered++;
                 }
             }
