@@ -31,6 +31,26 @@ function read_store($path, $default_fn = null) {
         if ($raw !== false && $raw !== '') {
             $decoded = json_decode($raw, true);
             if (is_array($decoded)) {
+                // Auto-purge legacy demo application/escrow records so Wallet/Applications stay 100% real
+                if (basename($path) === '.wovzo_applications.json') {
+                    $cleaned = array_values(array_filter($decoded, function($a) {
+                        $id = (string)($a['id'] ?? '');
+                        return strpos($id, 'app-demo-') !== 0;
+                    }));
+                    if (count($cleaned) !== count($decoded)) {
+                        @file_put_contents($path, json_encode($cleaned, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+                    }
+                    return $cleaned;
+                }
+                if (basename($path) === '.wovzo_escrow.json') {
+                    $cleaned = array_values(array_filter($decoded, function($e) {
+                        return ($e['id'] ?? '') !== 'dep-init';
+                    }));
+                    if (count($cleaned) !== count($decoded)) {
+                        @file_put_contents($path, json_encode($cleaned, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+                    }
+                    return $cleaned;
+                }
                 return $decoded;
             }
         }
@@ -155,16 +175,7 @@ function seed_payouts() {
 }
 
 function seed_escrow() {
-    return [
-        [
-            'id' => 'dep-init',
-            'brand_id' => 'demo-brand-user-id',
-            'amount' => 25000,
-            'payment_method' => 'test_sandbox',
-            'status' => 'completed',
-            'created_at' => date('c', time() - 86400),
-        ],
-    ];
+    return [];
 }
 
 $raw = file_get_contents('php://input');
