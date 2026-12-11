@@ -26,6 +26,9 @@ $AUTOMATIONS_FILE  = $DATA_DIR . '/.instagram_automations.json';
 $LOGS_FILE         = $DATA_DIR . '/.instagram_automation_logs.json';
 $REELS_FILE        = $DATA_DIR . '/.instagram_scheduled_reels.json';
 $TOKENS_FILE       = $DATA_DIR . '/.ig_tokens.json';
+$CLICKS_FILE       = $DATA_DIR . '/.instagram_click_links.json';
+$QUEUE_FILE        = $DATA_DIR . '/.instagram_delayed_queue.json';
+$LEADS_FILE        = $DATA_DIR . '/.instagram_leads.json';
 
 function is_legacy_demo_record($item) {
     if (!is_array($item)) return false;
@@ -172,7 +175,231 @@ function maybe_upgrade_ig_token($tokensFile, $tokenRec) {
     return $tokenRec;
 }
 
-function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, $sourceTag = 'meta_webhook_live', $mediaMeta = []) {
+function apply_account_safety_variation($text, $seedStr = '') {
+    $greetings = ['Hi', 'Hey', 'Hello', 'Hey there'];
+    $emojis    = ['✨', '🙌', '👇', '🚀'];
+    $idx = abs(crc32($seedStr ?: microtime())) % count($greetings);
+    $em  = $emojis[($idx + 1) % count($emojis)];
+    $out = $text;
+    // Gently vary leading greeting if it starts with Hi/Hey/Hello without changing meaning
+    if (preg_match('/^(Hi|Hey|Hello)\b/i', $out)) {
+        $out = preg_replace('/^(Hi|Hey|Hello)\b/i', $greetings[$idx], $out, 1);
+    }
+    if (mb_strlen($out) > 10 && strpos($out, $em) === false && ($idx % 2 === 1)) {
+        $out .= ' ' . $em;
+    }
+    return $out;
+}
+
+function build_tracked_url($clicksFile, $destUrl, $ruleId, $handle) {
+    $cleanUrl = trim((string)$destUrl);
+    if ($cleanUrl === '') return '';
+    if (!preg_match('#^https?://#i', $cleanUrl)) {
+        $cleanUrl = 'https://' . $cleanUrl;
+    }
+    $links = read_json($clicksFile);
+    $tid = substr(md5($ruleId . '|' . $cleanUrl), 0, 14);
+    if (!isset($links[$tid])) {
+        $links[$tid] = [
+            'url'     => $cleanUrl,
+            'rule_id' => $ruleId,
+            'handle'  => $handle,
+            'clicks'  => 0,
+        ];
+        write_json($clicksFile, $links);
+    }
+    return 'https://wovzo.com/collab/instagram_automation.php?action=track_click&tid=' . $tid;
+}
+
+function send_instagram_dm($accessToken, $igUserId, $recipient, $dmText, $rule, $clicksFile, $seedStr = '') {
+    $finalText = trim((string)$dmText);
+    if (!isset($rule['account_safety']) || !empty($rule['account_safety'])) {
+        $finalText = apply_account_safety_variation($finalText, $seedStr);
+    }
+
+    $dmType = $rule['dm_type'] ?? 'text_button';
+    $buttons = (is_array($rule['dm_buttons'] ?? null)) ? $rule['dm_buttons'] : [];
+    $trackClicks = !empty($rule['track_clicks']);
+    $ruleId = $rule['id'] ?? '';
+    $handle = $rule['handle'] ?? '';
+
+    $formattedButtons = [];
+    foreach ($buttons as $btn) {
+        $bTitle = trim((string)($btn['title'] ?? ''));
+        $bUrl   = trim((string)($btn['url'] ?? ''));
+        if ($bTitle === '' || $bUrl === '') continue;
+        $targetUrl = $trackClicks ? build_tracked_url($clicksFile, $bUrl, $ruleId, $handle) : $bUrl;
+        if (!preg_match('#^https?://#i', $targetUrl)) $targetUrl = 'https://' . $targetUrl;
+        $formattedButtons[] = [
+            'type'  => 'web_url',
+            'url'   => $targetUrl,
+            'title' => mb_substr($bTitle, 0, 20),
+        ];
+        if (count($formattedButtons) >= 3) break;
+    }
+
+    $dmRes = null;
+    if ($dmType === 'text_button' && !empty($formattedButtons)) {
+        $tplPayload = [
+            'recipient' => $recipient,
+            'message'   => [
+                'attachment' => [
+                    'type'    => 'template',
+                    'payload' => [
+                        'template_type' => 'button',
+                        'text'          => mb_substr($finalText !== '' ? $finalText : 'Tap below:', 0, 640),
+                        'buttons'       => $formattedButtons,
+                    ],
+                ],
+            ],
+        ];
+        $dmRes = ig_http_post_json("https://graph.instagram.com/v21.0/me/messages", $tplPayload, ['Authorization: Bearer ' . $accessToken]);
+        if ($dmRes['code'] < 200 || $dmRes['code'] >= 300) {
+            // Fallback to plain text with button URLs if template not supported for comment_id
+            $lines = [$finalText];
+            foreach ($formattedButtons as $fb) {
+                $lines[] = $fb['title'] . ': ' . $fb['url'];
+            }
+            $finalText = trim(implode("\n", array_filter($lines)));
+            $dmRes = null;
+        }
+    }
+
+    if ($dmRes === null && $finalText !== '') {
+        $dmPayload = [
+            'recipient' => $recipient,
+            'message'   => ['text' => $finalText],
+        ];
+        $dmRes = ig_http_post_json(
+            "https://graph.instagram.com/v21.0/me/messages",
+            $dmPayload,
+            ['Authorization: Bearer ' . $accessToken]
+        );
+        if (($dmRes['code'] < 200 || $dmRes['code'] >= 300) && !empty($igUserId)) {
+            $dmRes = ig_http_post_json(
+                "https://graph.instagram.com/v21.0/{$igUserId}/messages?access_token=" . urlencode($accessToken),
+                $dmPayload
+            );
+        }
+    }
+
+    if (!$dmRes) {
+        return ['status' => 'no_message', 'recipient_id' => ''];
+    }
+    $ok = ($dmRes['code'] >= 200 && $dmRes['code'] < 300);
+    return [
+        'status'       => $ok ? 'delivered' : ('failed_' . $dmRes['code'] . ': ' . ($dmRes['body']['error']['message'] ?? '')),
+        'recipient_id' => (string)($dmRes['body']['recipient_id'] ?? ''),
+    ];
+}
+
+function format_dm_variables($template, $commenter, $matchedKw, $matchedRule, $clicksFile) {
+    $handle = $commenter ?: 'there';
+    $firstName = ucfirst(preg_replace('/[^a-zA-Z0-9].*$/', '', $handle) ?: 'Friend');
+    $coupon = trim((string)($matchedRule['coupon_code'] ?? ''));
+    $affLink = trim((string)($matchedRule['affiliate_link'] ?? ''));
+    $out = str_ireplace(
+        ['@{username}', '{username}', '{first_name}', '{keyword}', '{coupon}'],
+        [$commenter ? "@$commenter" : 'there', $handle, $firstName, $matchedKw, $coupon],
+        (string)$template
+    );
+    if ($affLink !== '' && stripos($out, $affLink) === false) {
+        $finalAff = !empty($matchedRule['track_clicks'])
+            ? build_tracked_url($clicksFile, $affLink, $matchedRule['id'] ?? '', $matchedRule['handle'] ?? '')
+            : $affLink;
+        $out = trim($out) . "\n" . $finalAff;
+    }
+    if ($coupon !== '' && stripos($out, $coupon) === false) {
+        $out = trim($out) . "\nCode: " . $coupon;
+    }
+    return trim($out);
+}
+
+function process_due_dm_queue($queueFile, $tokensFile, $automationsFile, $logsFile, $clicksFile) {
+    $queue = read_json($queueFile);
+    if (empty($queue)) return 0;
+
+    $now = time();
+    $remaining = [];
+    $processed = 0;
+    $rules = read_json($automationsFile);
+    $logs  = read_json($logsFile);
+
+    foreach ($queue as $job) {
+        if (($job['deliver_at'] ?? 0) > $now) {
+            $remaining[] = $job;
+            continue;
+        }
+        $acctHandle = strtolower((string)($job['handle'] ?? ''));
+        $tokenRec = get_ig_token_record($tokensFile, $acctHandle, $job['ig_user_id'] ?? '');
+        if (!$tokenRec || empty($tokenRec['access_token'])) {
+            continue;
+        }
+        $rule = $job['rule'] ?? [];
+        $recipient = $job['recipient'] ?? ['comment_id' => $job['comment_id'] ?? ''];
+        $sendRes = send_instagram_dm(
+            $tokenRec['access_token'],
+            (string)($tokenRec['ig_user_id'] ?? ''),
+            $recipient,
+            (string)($job['dm_text'] ?? ''),
+            $rule,
+            $clicksFile,
+            (string)($job['comment_id'] ?? $job['id'] ?? '')
+        );
+        $processed++;
+
+        if (($job['kind'] ?? 'primary') === 'primary' && $sendRes['status'] === 'delivered') {
+            foreach ($rules as &$r) {
+                if (($r['id'] ?? '') === ($rule['id'] ?? '')) {
+                    $r['total_dms'] = ($r['total_dms'] ?? 0) + 1;
+                    break;
+                }
+            }
+            if (!empty($rule['follow_up_enabled']) && !empty($rule['follow_up_text'])) {
+                $fuDelay = max(30, (int)($rule['follow_up_delay_seconds'] ?? 600));
+                $fuRecipient = !empty($sendRes['recipient_id']) ? ['id' => $sendRes['recipient_id']] : $recipient;
+                $remaining[] = [
+                    'id'         => 'q_fu_' . round(microtime(true) * 1000) . '_' . mt_rand(10, 99),
+                    'kind'       => 'follow_up',
+                    'handle'     => $acctHandle,
+                    'ig_user_id' => (string)($tokenRec['ig_user_id'] ?? ''),
+                    'comment_id' => (string)($job['comment_id'] ?? ''),
+                    'recipient'  => $fuRecipient,
+                    'dm_text'    => (string)($job['follow_up_text'] ?? $rule['follow_up_text']),
+                    'rule'       => $rule,
+                    'deliver_at' => $now + $fuDelay,
+                ];
+            }
+        }
+
+        array_unshift($logs, [
+            'id'                 => 'log_q_' . round(microtime(true) * 1000) . '_' . mt_rand(100, 999),
+            'handle'             => $acctHandle,
+            'media_id'           => (string)($job['media_id'] ?? ''),
+            'comment_id'         => (string)($job['comment_id'] ?? ''),
+            'commenter_username' => (string)($job['commenter_username'] ?? 'instagram_user'),
+            'comment_text'       => ($job['kind'] ?? '') === 'follow_up' ? '[Scheduled Follow-Up DM]' : (string)($job['comment_text'] ?? '[Delayed DM]'),
+            'matched_keyword'    => (string)($job['matched_keyword'] ?? 'QUEUE'),
+            'rule_name'          => (string)($rule['name'] ?? 'Auto-DM'),
+            'public_reply'       => '',
+            'dm_text'            => (string)($job['dm_text'] ?? ''),
+            'reply_status'       => 'queued_complete',
+            'status'             => $sendRes['status'],
+            'source'             => ($job['kind'] ?? '') === 'follow_up' ? 'follow_up_dm' : 'delayed_dm',
+            'created_at'         => date('c'),
+        ]);
+    }
+
+    if (count($logs) > 200) $logs = array_slice($logs, 0, 200);
+    write_json($QUEUE_FILE, $remaining);
+    if ($processed > 0) {
+        write_json($AUTOMATIONS_FILE, $rules);
+        write_json($LOGS_FILE, $logs);
+    }
+    return $processed;
+}
+
+function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, $sourceTag = 'meta_webhook_live', $mediaMeta = [], $extraFiles = []) {
     if (empty($commentId) || empty($commentText)) return false;
 
     // Prevent processing the creator's own reply
@@ -283,21 +510,19 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
     $chosenReply = $replies[array_rand($replies)];
     $publicReply = str_ireplace('{username}', $commenter ? "@$commenter" : '', $chosenReply);
 
-    $dmText = str_ireplace('{username}', $commenter ? "@$commenter" : 'there', $matchedRule['dm_template'] ?? '');
-    $affLink = trim((string)($matchedRule['affiliate_link'] ?? ''));
-    $coupon  = trim((string)($matchedRule['coupon_code'] ?? ''));
-    if ($affLink !== '' && stripos($dmText, $affLink) === false) {
-        $dmText = trim($dmText) . "\n" . $affLink;
-    }
-    if ($coupon !== '' && stripos($dmText, $coupon) === false) {
-        $dmText = trim($dmText) . "\nCode: " . $coupon;
-    }
-    $dmText = trim($dmText);
+    $clicksFile = $extraFiles['clicks'] ?? (__DIR__ . '/.instagram_click_links.json');
+    $queueFile  = $extraFiles['queue'] ?? (__DIR__ . '/.instagram_delayed_queue.json');
+    $leadsFile  = $extraFiles['leads'] ?? (__DIR__ . '/.instagram_leads.json');
 
+    $dmText = format_dm_variables($matchedRule['dm_template'] ?? '', $commenter, $matchedKw, $matchedRule, $clicksFile);
     $autoReplyEnabled = !isset($matchedRule['auto_reply_enabled']) || !empty($matchedRule['auto_reply_enabled']);
     $accessToken = $tokenRec['access_token'] ?? '';
     $replyStatus = $autoReplyEnabled ? 'no_token' : 'skipped';
     $dmStatus    = 'no_token';
+
+    $delaySeconds = max(0, (int)($matchedRule['delay_seconds'] ?? 0));
+    $askFollow = !empty($matchedRule['ask_follow']);
+    $askEmail  = !empty($matchedRule['ask_email']);
 
     if (!empty($accessToken)) {
         // 1. Real Public Comment Reply via Meta Graph API (when Auto-Reply is enabled)
@@ -311,26 +536,110 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
                 : ('failed_' . $repRes['code'] . ': ' . ($repRes['body']['error']['message'] ?? ''));
         }
 
-        // 2. Real Private Reply DM triggered by comment_id via Meta Messaging API
-        if (!empty($dmText)) {
-            $dmPayload = [
-                'recipient' => ['comment_id' => $commentId],
-                'message'   => ['text' => $dmText],
-            ];
-            $dmRes = ig_http_post_json(
+        // 2. Pre-DM Gates (Ask to Follow / Share Email), Time Delay Queue, or Immediate DM
+        if ($askFollow || $askEmail) {
+            $gateText = '';
+            if ($askFollow) {
+                $gateText = trim((string)($matchedRule['ask_follow_text'] ?? ''));
+                if ($gateText === '') {
+                    $gateText = "Hey @{username}! Follow @{$acctHandle} first & reply 'DONE' so I can send your link!";
+                }
+            } else {
+                $gateText = trim((string)($matchedRule['ask_email_text'] ?? ''));
+                if ($gateText === '') {
+                    $gateText = "Hey @{username}! Reply with your email address to unlock the link!";
+                }
+            }
+            $gateText = str_ireplace(['@{username}', '{username}', '{handle}'], [$commenter ? "@$commenter" : 'there', $commenter ?: 'there', "@$acctHandle"], $gateText);
+            $gateRes = ig_http_post_json(
                 "https://graph.instagram.com/v21.0/me/messages",
-                $dmPayload,
+                [
+                    'recipient' => ['comment_id' => $commentId],
+                    'message'   => array_merge(
+                        ['text' => $gateText],
+                        $askFollow ? ['quick_replies' => [['content_type' => 'text', 'title' => "I'm following ✅", 'payload' => 'WOVZO_FOLLOW_DONE']]] : []
+                    ),
+                ],
                 ['Authorization: Bearer ' . $accessToken]
             );
-            if (($dmRes['code'] < 200 || $dmRes['code'] >= 300) && !empty($igUserId)) {
-                $dmRes = ig_http_post_json(
-                    "https://graph.instagram.com/v21.0/{$igUserId}/messages?access_token=" . urlencode($accessToken),
-                    $dmPayload
+            if ($gateRes['code'] < 200 || $gateRes['code'] >= 300) {
+                $gateRes = ig_http_post_json(
+                    "https://graph.instagram.com/v21.0/me/messages",
+                    ['recipient' => ['comment_id' => $commentId], 'message' => ['text' => $gateText]],
+                    ['Authorization: Bearer ' . $accessToken]
                 );
             }
-            $dmStatus = ($dmRes['code'] >= 200 && $dmRes['code'] < 300)
-                ? 'delivered'
-                : ('failed_' . $dmRes['code'] . ': ' . ($dmRes['body']['error']['message'] ?? ''));
+            $okGate = ($gateRes['code'] >= 200 && $gateRes['code'] < 300);
+            $dmStatus = $okGate ? ($askFollow ? 'awaiting_follow' : 'awaiting_email') : ('failed_' . $gateRes['code'] . ': ' . ($gateRes['body']['error']['message'] ?? ''));
+            $recId = (string)($gateRes['body']['recipient_id'] ?? '');
+            if ($okGate && $recId !== '') {
+                $leadsStore = read_json($leadsFile);
+                if (!isset($leadsStore['sessions'])) $leadsStore['sessions'] = [];
+                $leadsStore['sessions'][$recId] = [
+                    'handle'       => $acctHandle,
+                    'ig_user_id'   => $igUserId,
+                    'sender_id'    => $recId,
+                    'username'     => $commenter,
+                    'gate'         => $askEmail ? 'email' : 'follow',
+                    'ask_email'    => $askEmail,
+                    'dm_text'      => $dmText,
+                    'rule'         => $matchedRule,
+                    'media_id'     => $mediaId,
+                    'comment_id'   => $commentId,
+                    'created_at'   => date('c'),
+                ];
+                write_json($leadsFile, $leadsStore);
+            }
+        } elseif ($delaySeconds > 0) {
+            $queue = read_json($queueFile);
+            $queue[] = [
+                'id'                 => 'q_dm_' . round(microtime(true) * 1000) . '_' . mt_rand(10, 99),
+                'kind'               => 'primary',
+                'handle'             => $acctHandle,
+                'ig_user_id'         => $igUserId,
+                'media_id'           => $mediaId,
+                'comment_id'         => $commentId,
+                'commenter_username' => $commenter,
+                'comment_text'       => $commentText,
+                'matched_keyword'    => $matchedKw,
+                'recipient'          => ['comment_id' => $commentId],
+                'dm_text'            => $dmText,
+                'follow_up_text'     => !empty($matchedRule['follow_up_text']) ? format_dm_variables($matchedRule['follow_up_text'], $commenter, $matchedKw, $matchedRule, $clicksFile) : '',
+                'rule'               => $matchedRule,
+                'deliver_at'         => time() + $delaySeconds,
+            ];
+            write_json($queueFile, $queue);
+            $dmStatus = 'scheduled_' . $delaySeconds . 's';
+        } elseif (!empty($dmText) || !empty($matchedRule['dm_buttons'])) {
+            $sendRes = send_instagram_dm(
+                $accessToken,
+                $igUserId,
+                ['comment_id' => $commentId],
+                $dmText,
+                $matchedRule,
+                $clicksFile,
+                $commentId
+            );
+            $dmStatus = $sendRes['status'];
+            if ($dmStatus === 'delivered' && !empty($matchedRule['follow_up_enabled']) && !empty($matchedRule['follow_up_text'])) {
+                $fuDelay = max(30, (int)($matchedRule['follow_up_delay_seconds'] ?? 600));
+                $queue = read_json($queueFile);
+                $queue[] = [
+                    'id'                 => 'q_fu_' . round(microtime(true) * 1000) . '_' . mt_rand(10, 99),
+                    'kind'               => 'follow_up',
+                    'handle'             => $acctHandle,
+                    'ig_user_id'         => $igUserId,
+                    'media_id'           => $mediaId,
+                    'comment_id'         => $commentId,
+                    'commenter_username' => $commenter,
+                    'matched_keyword'    => $matchedKw,
+                    'recipient'          => !empty($sendRes['recipient_id']) ? ['id' => $sendRes['recipient_id']] : ['comment_id' => $commentId],
+                    'dm_text'            => format_dm_variables($matchedRule['follow_up_text'], $commenter, $matchedKw, $matchedRule, $clicksFile),
+                    'rule'               => $matchedRule,
+                    'deliver_at'         => time() + $fuDelay,
+                ];
+                write_json($queueFile, $queue);
+            }
         }
     }
 
@@ -378,7 +687,36 @@ $action = $_GET['action'] ?? $body['action'] ?? '';
 $handle = strtolower(ltrim(trim($_GET['handle'] ?? $body['handle'] ?? ''), '@'));
 
 // ------------------------------------------------------------------
-// 0. CORS-SAFE INSTAGRAM THUMBNAIL PROXY (For Flutter Web Canvas/IMG)
+// 0. TRACK BUTTON / AFFILIATE LINK CLICKS (302 Redirect + Counter)
+// ------------------------------------------------------------------
+if ($action === 'track_click') {
+    $tid = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_GET['tid'] ?? ''));
+    $links = read_json($CLICKS_FILE);
+    if (!empty($tid) && !empty($links[$tid]['url'])) {
+        $links[$tid]['clicks'] = ($links[$tid]['clicks'] ?? 0) + 1;
+        $links[$tid]['last_clicked_at'] = date('c');
+        write_json($CLICKS_FILE, $links);
+
+        $ruleId = (string)($links[$tid]['rule_id'] ?? '');
+        if ($ruleId !== '') {
+            $rules = read_json($AUTOMATIONS_FILE);
+            foreach ($rules as &$r) {
+                if (($r['id'] ?? '') === $ruleId) {
+                    $r['total_clicks'] = ($r['total_clicks'] ?? 0) + 1;
+                    break;
+                }
+            }
+            write_json($AUTOMATIONS_FILE, $rules);
+        }
+        header('Location: ' . $links[$tid]['url'], true, 302);
+        exit;
+    }
+    header('Location: https://wovzo.com/collab/', true, 302);
+    exit;
+}
+
+// ------------------------------------------------------------------
+// 0.1 CORS-SAFE INSTAGRAM THUMBNAIL PROXY (For Flutter Web Canvas/IMG)
 // ------------------------------------------------------------------
 if ($action === 'thumb_proxy') {
     $imgUrl = trim((string)($_GET['url'] ?? ''));
@@ -463,7 +801,89 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
             $acctHandle = strtolower($tokenRec['handle'] ?? $handle);
             $igUserId = (string)($tokenRec['ig_user_id'] ?? $entryIgId);
 
-            process_instagram_comment($rules, $logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, 'meta_webhook_live');
+            process_instagram_comment($rules, $logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, 'meta_webhook_live', [], ['clicks' => $CLICKS_FILE, 'queue' => $QUEUE_FILE, 'leads' => $LEADS_FILE]);
+        }
+
+        // Handle incoming DM replies (Follow Gate & Email Lead Capture)
+        $messagingEvents = $entry['messaging'] ?? [];
+        if (!empty($messagingEvents)) {
+            $leadsStore = read_json($LEADS_FILE);
+            $sessions = $leadsStore['sessions'] ?? [];
+            $leadsList = $leadsStore['leads'] ?? [];
+            foreach ($messagingEvents as $ev) {
+                if (!empty($ev['message']['is_echo'])) continue;
+                $senderId = (string)($ev['sender']['id'] ?? '');
+                $msgText = trim((string)($ev['message']['text'] ?? ''));
+                $qrPayload = (string)($ev['message']['quick_reply']['payload'] ?? '');
+                if ($senderId === '' || empty($sessions[$senderId])) continue;
+
+                $sess = $sessions[$senderId];
+                $sHandle = strtolower((string)($sess['handle'] ?? ''));
+                $sTokenRec = get_ig_token_record($TOKENS_FILE, $sHandle, $sess['ig_user_id'] ?? $entryIgId);
+                if (!$sTokenRec || empty($sTokenRec['access_token'])) continue;
+
+                if (($sess['gate'] ?? '') === 'email') {
+                    if (preg_match('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', $msgText, $emMatch)) {
+                        array_unshift($leadsList, [
+                            'id'         => 'lead_' . round(microtime(true) * 1000),
+                            'handle'     => $sHandle,
+                            'username'   => $sess['username'] ?? 'instagram_user',
+                            'email'      => strtolower($emMatch[0]),
+                            'rule_name'  => $sess['rule']['name'] ?? 'Auto-DM',
+                            'created_at' => date('c'),
+                        ]);
+                        unset($sessions[$senderId]);
+                        $sendRes = send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], (string)$sess['dm_text'], $sess['rule'] ?? [], $CLICKS_FILE, $senderId);
+                        array_unshift($logs, [
+                            'id'                 => 'log_lead_' . round(microtime(true) * 1000),
+                            'handle'             => $sHandle,
+                            'media_id'           => (string)($sess['media_id'] ?? ''),
+                            'comment_id'         => (string)($sess['comment_id'] ?? ''),
+                            'commenter_username' => (string)($sess['username'] ?? 'instagram_user'),
+                            'comment_text'       => 'Email shared: ' . strtolower($emMatch[0]),
+                            'matched_keyword'    => 'EMAIL_LEAD',
+                            'rule_name'          => (string)($sess['rule']['name'] ?? 'Auto-DM'),
+                            'public_reply'       => '',
+                            'dm_text'            => (string)$sess['dm_text'],
+                            'reply_status'       => 'captured',
+                            'status'             => $sendRes['status'],
+                            'source'             => 'email_gate_unlocked',
+                            'created_at'         => date('c'),
+                        ]);
+                    }
+                } elseif (($sess['gate'] ?? '') === 'follow') {
+                    if ($qrPayload === 'WOVZO_FOLLOW_DONE' || preg_match('/done|follow|yes|ok|sent|link/i', $msgText)) {
+                        if (!empty($sess['ask_email'])) {
+                            $sess['gate'] = 'email';
+                            $sessions[$senderId] = $sess;
+                            $emPrompt = trim((string)($sess['rule']['ask_email_text'] ?? 'Awesome! Now reply with your email address to unlock your link!'));
+                            send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], $emPrompt, ['dm_type' => 'text_only', 'account_safety' => false], $CLICKS_FILE, $senderId);
+                        } else {
+                            unset($sessions[$senderId]);
+                            $sendRes = send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], (string)$sess['dm_text'], $sess['rule'] ?? [], $CLICKS_FILE, $senderId);
+                            array_unshift($logs, [
+                                'id'                 => 'log_fol_' . round(microtime(true) * 1000),
+                                'handle'             => $sHandle,
+                                'media_id'           => (string)($sess['media_id'] ?? ''),
+                                'comment_id'         => (string)($sess['comment_id'] ?? ''),
+                                'commenter_username' => (string)($sess['username'] ?? 'instagram_user'),
+                                'comment_text'       => 'Follow confirmed: ' . ($msgText ?: 'Tapped button'),
+                                'matched_keyword'    => 'FOLLOW_GATE',
+                                'rule_name'          => (string)($sess['rule']['name'] ?? 'Auto-DM'),
+                                'public_reply'       => '',
+                                'dm_text'            => (string)$sess['dm_text'],
+                                'reply_status'       => 'verified',
+                                'status'             => $sendRes['status'],
+                                'source'             => 'follow_gate_unlocked',
+                                'created_at'         => date('c'),
+                            ]);
+                        }
+                    }
+                }
+            }
+            $leadsStore['sessions'] = $sessions;
+            $leadsStore['leads'] = array_slice($leadsList, 0, 500);
+            write_json($LEADS_FILE, $leadsStore);
         }
     }
 
@@ -506,11 +926,16 @@ if ($action === 'get_automations' || ($action === '' && $_SERVER['REQUEST_METHOD
         if (empty($handle)) return false;
         return strtolower($r['handle'] ?? '') === $handle;
     }));
+    $leadsStore = read_json($LEADS_FILE);
+    $leadsCount = count(array_filter($leadsStore['leads'] ?? [], function($l) use ($handle) {
+        return !empty($handle) && strtolower($l['handle'] ?? '') === $handle;
+    }));
     echo json_encode([
         'success'      => true,
         'ig_connected' => $igConnected,
         'ig_user_id'   => $tokenRec['ig_user_id'] ?? null,
         'expires_at'   => $tokenRec['expires_at'] ?? null,
+        'leads_count'  => $leadsCount,
         'automations'  => $filtered,
     ]);
     exit;
@@ -562,6 +987,18 @@ if ($action === 'save_automation') {
         ? array_values(array_filter(array_map('trim', explode(',', strtoupper($rawExcluded)))))
         : array_values(array_filter(array_map('strtoupper', array_map('trim', (array)$rawExcluded))));
 
+    $rawButtons = is_array($body['dm_buttons'] ?? null) ? $body['dm_buttons'] : [];
+    $cleanButtons = [];
+    foreach ($rawButtons as $b) {
+        if (!is_array($b)) continue;
+        $bt = trim((string)($b['title'] ?? ''));
+        $bu = trim((string)($b['url'] ?? ''));
+        if ($bt !== '' && $bu !== '') {
+            $cleanButtons[] = ['title' => mb_substr($bt, 0, 20), 'url' => $bu];
+        }
+        if (count($cleanButtons) >= 3) break;
+    }
+
     $newRule = [
         'id'                       => $ruleId,
         'handle'                   => $handle,
@@ -575,6 +1012,20 @@ if ($action === 'save_automation') {
         'excluded_keywords'        => $excludedKeywords,
         'match_mode'               => $body['match_mode'] ?? 'contains',
         'auto_reply_enabled'       => isset($body['auto_reply_enabled']) ? (bool)$body['auto_reply_enabled'] : true,
+        'delay_value'              => max(0, (int)($body['delay_value'] ?? 0)),
+        'delay_unit'               => (string)($body['delay_unit'] ?? 'instant'),
+        'delay_seconds'            => max(0, (int)($body['delay_seconds'] ?? 0)),
+        'ask_follow'               => !empty($body['ask_follow']),
+        'ask_follow_text'          => trim((string)($body['ask_follow_text'] ?? '')),
+        'ask_email'                => !empty($body['ask_email']),
+        'ask_email_text'           => trim((string)($body['ask_email_text'] ?? '')),
+        'dm_type'                  => (string)($body['dm_type'] ?? 'text_button'),
+        'dm_buttons'               => $cleanButtons,
+        'track_clicks'             => !isset($body['track_clicks']) || !empty($body['track_clicks']),
+        'account_safety'           => !isset($body['account_safety']) || !empty($body['account_safety']),
+        'follow_up_enabled'        => !empty($body['follow_up_enabled']),
+        'follow_up_delay_seconds'  => max(30, (int)($body['follow_up_delay_seconds'] ?? 600)),
+        'follow_up_text'           => trim((string)($body['follow_up_text'] ?? '')),
         'is_active'                => isset($body['is_active']) ? (bool)$body['is_active'] : true,
         'public_reply_templates'   => $publicReplies,
         'dm_template'              => $body['dm_template'] ?? '',
@@ -582,6 +1033,7 @@ if ($action === 'save_automation') {
         'coupon_code'              => $body['coupon_code'] ?? '',
         'total_replies'            => $existingIndex >= 0 ? ($rules[$existingIndex]['total_replies'] ?? 0) : 0,
         'total_dms'                => $existingIndex >= 0 ? ($rules[$existingIndex]['total_dms'] ?? 0) : 0,
+        'total_clicks'             => $existingIndex >= 0 ? ($rules[$existingIndex]['total_clicks'] ?? 0) : 0,
         'created_at'               => $existingIndex >= 0 ? ($rules[$existingIndex]['created_at'] ?? date('c')) : date('c'),
         'updated_at'               => date('c'),
     ];
@@ -800,7 +1252,7 @@ if ($action === 'scan_comments') {
                 $cId = (string)($c['id'] ?? '');
                 $cText = trim((string)($c['text'] ?? ''));
                 $cUser = (string)($c['username'] ?? $c['from']['username'] ?? '');
-                if (process_instagram_comment($rules, $logs, $curTokenRec, $curHandle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync', $mediaMetaById[$mId] ?? [])) {
+                if (process_instagram_comment($rules, $logs, $curTokenRec, $curHandle, $igUserId, $mId, $cId, $cText, $cUser, 'meta_comment_sync', $mediaMetaById[$mId] ?? [], ['clicks' => $CLICKS_FILE, 'queue' => $QUEUE_FILE, 'leads' => $LEADS_FILE])) {
                     $triggered++;
                 }
             }
@@ -813,6 +1265,12 @@ if ($action === 'scan_comments') {
         write_json($LOGS_FILE, $logs);
     }
 
+    // Deliver any due delayed or follow-up DMs
+    $queueProcessed = process_due_dm_queue($QUEUE_FILE, $TOKENS_FILE, $AUTOMATIONS_FILE, $LOGS_FILE, $CLICKS_FILE);
+    if ($queueProcessed > 0) {
+        $logs = read_json($LOGS_FILE);
+    }
+
     $filteredLogs = ($handle === 'all' || $handle === '')
         ? $logs
         : array_values(array_filter($logs, function($l) use ($handle) {
@@ -820,13 +1278,26 @@ if ($action === 'scan_comments') {
         }));
 
     echo json_encode([
-        'success'       => true,
-        'scanned_media' => $scannedMediaTotal,
-        'comments_seen' => $commentsSeen,
-        'triggered'     => $triggered,
-        'errors'        => $scanErrors,
-        'logs'          => $filteredLogs,
+        'success'        => true,
+        'scanned_media'  => $scannedMediaTotal,
+        'comments_seen'  => $commentsSeen,
+        'triggered'      => $triggered + $queueProcessed,
+        'queue_sent'     => $queueProcessed,
+        'errors'         => $scanErrors,
+        'logs'           => $filteredLogs,
     ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
+// 6B. GET CAPTURED EMAIL LEADS
+// ------------------------------------------------------------------
+if ($action === 'get_leads') {
+    $leadsStore = read_json($LEADS_FILE);
+    $filteredLeads = array_values(array_filter($leadsStore['leads'] ?? [], function($l) use ($handle) {
+        return !empty($handle) && strtolower($l['handle'] ?? '') === $handle;
+    }));
+    echo json_encode(['success' => true, 'leads' => $filteredLeads]);
     exit;
 }
 
@@ -834,6 +1305,7 @@ if ($action === 'scan_comments') {
 // 6. GET REAL ACTIVITY LOGS (Only real webhook/API events)
 // ------------------------------------------------------------------
 if ($action === 'get_logs') {
+    process_due_dm_queue($QUEUE_FILE, $TOKENS_FILE, $AUTOMATIONS_FILE, $LOGS_FILE, $CLICKS_FILE);
     $logs = read_json($LOGS_FILE);
     $filtered = array_values(array_filter($logs, function($l) use ($handle) {
         if (empty($handle)) return false;
