@@ -298,16 +298,20 @@ function format_dm_variables($template, $commenter, $matchedKw, $matchedRule, $c
     $firstName = ucfirst(preg_replace('/[^a-zA-Z0-9].*$/', '', $handle) ?: 'Friend');
     $coupon = trim((string)($matchedRule['coupon_code'] ?? ''));
     $affLink = trim((string)($matchedRule['affiliate_link'] ?? ''));
-    $out = str_ireplace(
-        ['@{username}', '{username}', '{first_name}', '{keyword}', '{coupon}'],
-        [$commenter ? "@$commenter" : 'there', $handle, $firstName, $matchedKw, $coupon],
-        (string)$template
-    );
-    if ($affLink !== '' && stripos($out, $affLink) === false) {
-        $finalAff = !empty($matchedRule['track_clicks'])
+    $trackedAff = '';
+    if ($affLink !== '') {
+        $trackedAff = !empty($matchedRule['track_clicks'])
             ? build_tracked_url($clicksFile, $affLink, $matchedRule['id'] ?? '', $matchedRule['handle'] ?? '')
             : $affLink;
-        $out = trim($out) . "\n" . $finalAff;
+    }
+    $out = str_ireplace(
+        ['@{username}', '{username}', '{first_name}', '{keyword}', '{coupon}', '{link}'],
+        [$commenter ? "@$commenter" : 'there', $handle, $firstName, $matchedKw, $coupon, $trackedAff],
+        (string)$template
+    );
+    $isButtonMode = (($matchedRule['dm_type'] ?? 'text_button') === 'text_button') && !empty($matchedRule['dm_buttons']);
+    if (!$isButtonMode && $affLink !== '' && stripos($out, $affLink) === false && ($trackedAff === '' || stripos($out, $trackedAff) === false)) {
+        $out = trim($out) . "\n" . $trackedAff;
     }
     if ($coupon !== '' && stripos($out, $coupon) === false) {
         $out = trim($out) . "\nCode: " . $coupon;
@@ -580,7 +584,7 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
                     'ig_user_id'   => $igUserId,
                     'sender_id'    => $recId,
                     'username'     => $commenter,
-                    'gate'         => $askEmail ? 'email' : 'follow',
+                    'gate'         => $askFollow ? 'follow' : 'email',
                     'ask_email'    => $askEmail,
                     'dm_text'      => $dmText,
                     'rule'         => $matchedRule,
@@ -668,6 +672,43 @@ function process_instagram_comment(&$rules, &$logs, $tokenRec, $acctHandle, $igU
     ]);
 
     return true;
+}
+
+function verify_ig_user_follows_creator($accessToken, $senderId, $debugFile = '') {
+    $res = ig_http_get(
+        "https://graph.instagram.com/v21.0/{$senderId}?fields=id,username,name,is_user_follow_business",
+        ['Authorization: Bearer ' . $accessToken]
+    );
+    $body = is_array($res['body'] ?? null) ? $res['body'] : [];
+    if ($res['code'] < 200 || $res['code'] >= 300 || !array_key_exists('is_user_follow_business', $body)) {
+        $res2 = ig_http_get(
+            "https://graph.instagram.com/v22.0/{$senderId}?fields=id,username,is_user_follow_business&access_token=" . urlencode($accessToken)
+        );
+        if (!empty($res2['body'])) {
+            $res = $res2;
+            $body = is_array($res2['body']) ? $res2['body'] : [];
+        }
+    }
+    if ($debugFile !== '') {
+        $dbg = read_json($debugFile);
+        array_unshift($dbg, [
+            'type'       => 'follow_check',
+            'sender_id'  => $senderId,
+            'http_code'  => $res['code'] ?? 0,
+            'body'       => $body,
+            'checked_at' => date('c'),
+        ]);
+        write_json($debugFile, array_slice($dbg, 0, 20));
+    }
+    $known = array_key_exists('is_user_follow_business', $body);
+    $verified = $known && ($body['is_user_follow_business'] === true || $body['is_user_follow_business'] === 1 || $body['is_user_follow_business'] === 'true');
+    $errMsg = (string)($body['error']['message'] ?? '');
+    return [
+        'known'    => $known,
+        'verified' => $verified,
+        'username' => (string)($body['username'] ?? ''),
+        'error'    => $errMsg,
+    ];
 }
 
 function get_ig_token_record($tokensFile, $handle, $igUserId = '') {
@@ -814,7 +855,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
                 if (!empty($ev['message']['is_echo'])) continue;
                 $senderId = (string)($ev['sender']['id'] ?? '');
                 $msgText = trim((string)($ev['message']['text'] ?? ''));
-                $qrPayload = (string)($ev['message']['quick_reply']['payload'] ?? '');
+                $qrPayload = (string)($ev['message']['quick_reply']['payload'] ?? $ev['postback']['payload'] ?? '');
                 if ($senderId === '' || empty($sessions[$senderId])) continue;
 
                 $sess = $sessions[$senderId];
@@ -834,6 +875,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
                         ]);
                         unset($sessions[$senderId]);
                         $sendRes = send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], (string)$sess['dm_text'], $sess['rule'] ?? [], $CLICKS_FILE, $senderId);
+                        if (($sendRes['status'] ?? '') === 'delivered') {
+                            foreach ($rules as &$r) {
+                                if (($r['id'] ?? '') === ($sess['rule']['id'] ?? '')) {
+                                    $r['total_dms'] = ($r['total_dms'] ?? 0) + 1;
+                                    break;
+                                }
+                            }
+                        }
                         array_unshift($logs, [
                             'id'                 => 'log_lead_' . round(microtime(true) * 1000),
                             'handle'             => $sHandle,
@@ -852,29 +901,108 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
                         ]);
                     }
                 } elseif (($sess['gate'] ?? '') === 'follow') {
-                    if ($qrPayload === 'WOVZO_FOLLOW_DONE' || preg_match('/done|follow|yes|ok|sent|link/i', $msgText)) {
-                        if (!empty($sess['ask_email'])) {
-                            $sess['gate'] = 'email';
-                            $sessions[$senderId] = $sess;
-                            $emPrompt = trim((string)($sess['rule']['ask_email_text'] ?? 'Awesome! Now reply with your email address to unlock your link!'));
-                            send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], $emPrompt, ['dm_type' => 'text_only', 'account_safety' => false], $CLICKS_FILE, $senderId);
+                    if ($qrPayload === 'WOVZO_FOLLOW_DONE' || $msgText !== '') {
+                        $followCheck = verify_ig_user_follows_creator($sTokenRec['access_token'], $senderId, $whDebugFile);
+                        if (!empty($followCheck['username'])) {
+                            $sess['username'] = $followCheck['username'];
+                        }
+                        $senderUser = (string)($sess['username'] ?? 'instagram_user');
+
+                        if (!empty($followCheck['verified'])) {
+                            if (!empty($sess['ask_email'])) {
+                                $sess['gate'] = 'email';
+                                $sessions[$senderId] = $sess;
+                                $emPrompt = trim((string)($sess['rule']['ask_email_text'] ?? 'Awesome! Now reply with your email address to unlock your link!'));
+                                $emPrompt = str_ireplace(['@{username}', '{username}', '@{handle}', '{handle}'], ["@$senderUser", $senderUser, "@$sHandle", "@$sHandle"], $emPrompt);
+                                send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], $emPrompt, ['dm_type' => 'text_only', 'account_safety' => false], $CLICKS_FILE, $senderId);
+                            } else {
+                                unset($sessions[$senderId]);
+                                $sendRes = send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], (string)$sess['dm_text'], $sess['rule'] ?? [], $CLICKS_FILE, $senderId);
+                                if (($sendRes['status'] ?? '') === 'delivered') {
+                                    foreach ($rules as &$r) {
+                                        if (($r['id'] ?? '') === ($sess['rule']['id'] ?? '')) {
+                                            $r['total_dms'] = ($r['total_dms'] ?? 0) + 1;
+                                            break;
+                                        }
+                                    }
+                                    if (!empty($sess['rule']['follow_up_enabled']) && !empty($sess['rule']['follow_up_text'])) {
+                                        $fuDelay = max(30, (int)($sess['rule']['follow_up_delay_seconds'] ?? 600));
+                                        $fuQueue = read_json($QUEUE_FILE);
+                                        $fuQueue[] = [
+                                            'id'                 => 'q_fu_' . round(microtime(true) * 1000) . '_' . mt_rand(10, 99),
+                                            'kind'               => 'follow_up',
+                                            'handle'             => $sHandle,
+                                            'ig_user_id'         => (string)($sTokenRec['ig_user_id'] ?? ''),
+                                            'media_id'           => (string)($sess['media_id'] ?? ''),
+                                            'comment_id'         => (string)($sess['comment_id'] ?? ''),
+                                            'commenter_username' => $senderUser,
+                                            'matched_keyword'    => 'FOLLOW_GATE',
+                                            'recipient'          => ['id' => $senderId],
+                                            'dm_text'            => format_dm_variables($sess['rule']['follow_up_text'], $senderUser, 'FOLLOW_GATE', $sess['rule'] ?? [], $CLICKS_FILE),
+                                            'rule'               => $sess['rule'] ?? [],
+                                            'deliver_at'         => time() + $fuDelay,
+                                        ];
+                                        write_json($QUEUE_FILE, $fuQueue);
+                                    }
+                                }
+                                array_unshift($logs, [
+                                    'id'                 => 'log_fol_' . round(microtime(true) * 1000),
+                                    'handle'             => $sHandle,
+                                    'media_id'           => (string)($sess['media_id'] ?? ''),
+                                    'comment_id'         => (string)($sess['comment_id'] ?? ''),
+                                    'commenter_username' => $senderUser,
+                                    'comment_text'       => 'Follow verified via Meta API',
+                                    'matched_keyword'    => 'FOLLOW_GATE',
+                                    'rule_name'          => (string)($sess['rule']['name'] ?? 'Auto-DM'),
+                                    'public_reply'       => '',
+                                    'dm_text'            => (string)$sess['dm_text'],
+                                    'reply_status'       => 'verified',
+                                    'status'             => $sendRes['status'],
+                                    'source'             => 'follow_gate_unlocked',
+                                    'created_at'         => date('c'),
+                                ]);
+                            }
                         } else {
-                            unset($sessions[$senderId]);
-                            $sendRes = send_instagram_dm($sTokenRec['access_token'], (string)($sTokenRec['ig_user_id'] ?? ''), ['id' => $senderId], (string)$sess['dm_text'], $sess['rule'] ?? [], $CLICKS_FILE, $senderId);
+                            // User is NOT following yet — keep them in follow gate & re-prompt with Quick Reply
+                            $sessions[$senderId] = $sess;
+                            $retryTpl = trim((string)($sess['rule']['ask_follow_retry_text'] ?? ''));
+                            if ($retryTpl === '') {
+                                $retryTpl = "Oops @{username}! Looks like you haven't followed @{$sHandle} yet 😅\nPlease follow @{$sHandle} first, then tap \"I'm following ✅\" again to unlock your link!";
+                            }
+                            $retryMsg = str_ireplace(
+                                ['@{username}', '{username}', '@{handle}', '{handle}'],
+                                ["@$senderUser", $senderUser, "@$sHandle", "@$sHandle"],
+                                $retryTpl
+                            );
+                            ig_http_post_json(
+                                "https://graph.instagram.com/v21.0/me/messages",
+                                [
+                                    'recipient' => ['id' => $senderId],
+                                    'message'   => [
+                                        'text'          => $retryMsg,
+                                        'quick_replies' => [
+                                            ['content_type' => 'text', 'title' => "I'm following ✅", 'payload' => 'WOVZO_FOLLOW_DONE'],
+                                        ],
+                                    ],
+                                ],
+                                ['Authorization: Bearer ' . $sTokenRec['access_token']]
+                            );
                             array_unshift($logs, [
-                                'id'                 => 'log_fol_' . round(microtime(true) * 1000),
+                                'id'                 => 'log_nofol_' . round(microtime(true) * 1000),
                                 'handle'             => $sHandle,
                                 'media_id'           => (string)($sess['media_id'] ?? ''),
                                 'comment_id'         => (string)($sess['comment_id'] ?? ''),
-                                'commenter_username' => (string)($sess['username'] ?? 'instagram_user'),
-                                'comment_text'       => 'Follow confirmed: ' . ($msgText ?: 'Tapped button'),
+                                'commenter_username' => $senderUser,
+                                'comment_text'       => $followCheck['known']
+                                    ? "Clicked \"I'm following\" but NOT following @$sHandle yet (re-prompted)"
+                                    : ('Follow verification pending: ' . ($followCheck['error'] ?: 'retry requested')),
                                 'matched_keyword'    => 'FOLLOW_GATE',
                                 'rule_name'          => (string)($sess['rule']['name'] ?? 'Auto-DM'),
                                 'public_reply'       => '',
-                                'dm_text'            => (string)$sess['dm_text'],
-                                'reply_status'       => 'verified',
-                                'status'             => $sendRes['status'],
-                                'source'             => 'follow_gate_unlocked',
+                                'dm_text'            => $retryMsg,
+                                'reply_status'       => $followCheck['known'] ? 'not_following' : 'verify_retry',
+                                'status'             => 'awaiting_follow',
+                                'source'             => 'follow_gate_blocked',
                                 'created_at'         => date('c'),
                             ]);
                         }
@@ -1017,6 +1145,7 @@ if ($action === 'save_automation') {
         'delay_seconds'            => max(0, (int)($body['delay_seconds'] ?? 0)),
         'ask_follow'               => !empty($body['ask_follow']),
         'ask_follow_text'          => trim((string)($body['ask_follow_text'] ?? '')),
+        'ask_follow_retry_text'    => trim((string)($body['ask_follow_retry_text'] ?? '')),
         'ask_email'                => !empty($body['ask_email']),
         'ask_email_text'           => trim((string)($body['ask_email_text'] ?? '')),
         'dm_type'                  => (string)($body['dm_type'] ?? 'text_button'),
