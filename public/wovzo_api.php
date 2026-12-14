@@ -347,19 +347,16 @@ if ($action === 'signup') {
         exit;
     }
 
-    // Verify Email OTP on server unless registered via Google OAuth
-    $authProvider = strtolower(trim((string)($input['auth_provider'] ?? 'email')));
+    // Strictly require verified Email OTP for ALL new account signups
     $otps = read_store($OTPS_FILE, function() { return []; });
-    if ($authProvider !== 'google') {
-        $otpRec = $otps[$email] ?? null;
-        $expectedToken = $otpRec ? hash('sha256', $email . '|' . ($otpRec['code'] ?? '') . '|wovzo_otp_salt') : '';
-        $passedToken = trim((string)($input['otp_token'] ?? ''));
-        $otpOk = $otpRec && !empty($otpRec['verified']) && ($passedToken === '' || hash_equals($expectedToken, $passedToken));
-        if (!$otpOk) {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'error' => 'Email OTP verification is required before creating an account.']);
-            exit;
-        }
+    $otpRec = $otps[$email] ?? null;
+    $expectedToken = $otpRec ? hash('sha256', $email . '|' . ($otpRec['code'] ?? '') . '|wovzo_otp_salt') : '';
+    $passedToken = trim((string)($input['otp_token'] ?? ''));
+    $otpOk = $otpRec && !empty($otpRec['verified']) && $passedToken !== '' && hash_equals($expectedToken, $passedToken);
+    if (!$otpOk) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Email OTP verification is mandatory before creating an account.']);
+        exit;
     }
 
     // Check duplicate verified handle across users
