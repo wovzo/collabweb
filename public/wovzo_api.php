@@ -398,6 +398,19 @@ if ($action === 'signup') {
         ? (!empty($brandName) ? $brandName : (!empty($name) ? $name : 'Brand'))
         : (!empty($name) ? $name : ($handle ?: 'Creator'));
 
+    $dob = trim((string)($input['dob'] ?? ''));
+    if ($dob !== '') {
+        $dobTs = strtotime($dob);
+        if ($dobTs !== false) {
+            $ageCutoff = strtotime('-13 years');
+            if ($dobTs > $ageCutoff) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'You must be at least 13 years old to create an account.']);
+                exit;
+            }
+        }
+    }
+
     $newUser = [
         'id' => user_id_for_email($email),
         'email' => $email,
@@ -419,6 +432,7 @@ if ($action === 'signup') {
         'youtube' => $youtube,
         'location' => trim((string)($input['location'] ?? '')) !== '' ? trim((string)$input['location']) : 'India',
         'phone' => trim((string)($input['phone'] ?? '')),
+        'dob' => $dob,
         'website' => trim((string)($input['website'] ?? '')),
         'avatar_url' => trim((string)($input['avatar_url'] ?? '')),
         'is_verified' => $isVerified,
@@ -556,7 +570,7 @@ if ($action === 'update_profile') {
         'name', 'brand_name', 'bio', 'niche', 'creator_tier', 'categories',
         'languages', 'followers_count', 'services', 'delivery_days', 'addons',
         'portfolio_links', 'instagram', 'youtube',
-        'location', 'phone', 'website', 'avatar_url', 'is_verified',
+        'location', 'phone', 'dob', 'website', 'avatar_url', 'is_verified',
         'verified_handle', 'verification_code', 'upi_id',
         'account_holder_name', 'bank_name', 'account_number', 'ifsc_code',
         'escrow_balance'
