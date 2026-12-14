@@ -24,6 +24,7 @@ $MESSAGES_FILE     = $DATA_DIR . '/.wovzo_messages.json';
 $PAYOUTS_FILE      = $DATA_DIR . '/.wovzo_payouts.json';
 $ESCROW_FILE       = $DATA_DIR . '/.wovzo_escrow.json';
 $CHALLENGES_FILE   = $DATA_DIR . '/.verification_challenges.json';
+$OTPS_FILE         = $DATA_DIR . '/.wovzo_otps.json';
 
 function read_store($path, $default_fn = null) {
     if (file_exists($path)) {
@@ -185,6 +186,135 @@ $input = array_merge($_GET, $_POST, $body);
 $action = $input['action'] ?? '';
 
 // ------------------------------------------------------------------
+// 0. EMAIL OTP SEND & VERIFY (Hosting PHP Mail / Free Real OTP)
+// ------------------------------------------------------------------
+if ($action === 'send_otp') {
+    $email = strtolower(trim($input['email'] ?? ''));
+    $name  = trim($input['name'] ?? '');
+    if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Please enter a valid email address first.']);
+        exit;
+    }
+
+    $users = read_store($USERS_FILE, 'seed_users');
+    if (isset($users[$email])) {
+        http_response_code(409);
+        echo json_encode(['success' => false, 'error' => 'An account with this email address already exists. Please Sign In instead.']);
+        exit;
+    }
+
+    $otps = read_store($OTPS_FILE, function() { return []; });
+    $now = time();
+    if (!empty($otps[$email]['sent_at']) && ($now - (int)$otps[$email]['sent_at']) < 30) {
+        $wait = 30 - ($now - (int)$otps[$email]['sent_at']);
+        http_response_code(429);
+        echo json_encode(['success' => false, 'error' => "Please wait {$wait}s before requesting another OTP."]);
+        exit;
+    }
+
+    $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    $greet = $name !== '' ? htmlspecialchars($name, ENT_QUOTES, 'UTF-8') : 'Creator';
+    $subject = "{$code} is your Wovzo Collab verification code";
+    $htmlBody = "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;background:#f8fafc;padding:24px;margin:0;\">"
+        . "<div style=\"max-width:460px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px;border:1px solid #e2e8f0;\">"
+        . "<div style=\"font-size:20px;font-weight:800;color:#FF6A00;margin-bottom:8px;\">Wovzo Collab</div>"
+        . "<h2 style=\"margin:0 0 12px;color:#0f172a;font-size:18px;\">Verify your email address</h2>"
+        . "<p style=\"color:#475569;font-size:14px;line-height:1.5;margin:0 0 18px;\">Hi {$greet}, use this 6-digit verification code to complete your Wovzo Collab account setup:</p>"
+        . "<div style=\"background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:16px;text-align:center;font-size:30px;font-weight:900;letter-spacing:8px;color:#c2410c;margin-bottom:18px;\">{$code}</div>"
+        . "<p style=\"color:#64748b;font-size:12px;line-height:1.4;margin:0;\">This code expires in 10 minutes. If you did not request this, you can safely ignore this email.</p>"
+        . "</div></body></html>";
+
+    $headers = [
+        'MIME-Version: 1.0',
+        'Content-type: text/html; charset=UTF-8',
+        'From: Wovzo Collab <noreply@wovzo.com>',
+        'Reply-To: support@wovzo.com',
+        'X-Mailer: Wovzo-OTP/1.0',
+    ];
+    $hdrStr = implode("\r\n", $headers);
+    $sent = @mail($email, $subject, $htmlBody, $hdrStr, '-fnoreply@wovzo.com');
+    if (!$sent) {
+        $sent = @mail($email, $subject, $htmlBody, $hdrStr);
+    }
+    if (!$sent) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'error' => 'Could not send OTP email from server. Please check hosting mail configuration.']);
+        exit;
+    }
+
+    $otps[$email] = [
+        'code'       => $code,
+        'sent_at'    => $now,
+        'expires_at' => $now + 600,
+        'attempts'   => 0,
+        'verified'   => false,
+    ];
+    // Clean stale OTPs > 1 hour old
+    foreach ($otps as $k => $v) {
+        if (($v['expires_at'] ?? 0) < ($now - 3600)) unset($otps[$k]);
+    }
+    write_store($OTPS_FILE, $otps);
+
+    echo json_encode([
+        'success'    => true,
+        'email'      => $email,
+        'expires_in' => 600,
+        'message'    => "6-digit OTP sent to {$email}. Please check your inbox & spam folder.",
+    ]);
+    exit;
+}
+
+if ($action === 'verify_otp') {
+    $email = strtolower(trim($input['email'] ?? ''));
+    $otp   = preg_replace('/\D/', '', trim((string)($input['otp'] ?? '')));
+    if (empty($email) || strlen($otp) !== 6) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Please enter a valid email and 6-digit OTP code.']);
+        exit;
+    }
+
+    $otps = read_store($OTPS_FILE, function() { return []; });
+    if (empty($otps[$email])) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'No active OTP found for this email. Please tap Send OTP first.']);
+        exit;
+    }
+
+    $rec = $otps[$email];
+    if (time() > (int)($rec['expires_at'] ?? 0)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'OTP expired. Please request a new code.']);
+        exit;
+    }
+    if ((int)($rec['attempts'] ?? 0) >= 5) {
+        http_response_code(429);
+        echo json_encode(['success' => false, 'error' => 'Too many invalid attempts. Please request a new OTP.']);
+        exit;
+    }
+    if (!hash_equals((string)$rec['code'], $otp)) {
+        $otps[$email]['attempts'] = (int)($rec['attempts'] ?? 0) + 1;
+        write_store($OTPS_FILE, $otps);
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Incorrect OTP code. Please check your email and try again.']);
+        exit;
+    }
+
+    $otps[$email]['verified'] = true;
+    $otps[$email]['verified_at'] = time();
+    write_store($OTPS_FILE, $otps);
+    $otpToken = hash('sha256', $email . '|' . $rec['code'] . '|wovzo_otp_salt');
+
+    echo json_encode([
+        'success'   => true,
+        'verified'  => true,
+        'otp_token' => $otpToken,
+        'message'   => 'Email OTP verified successfully!',
+    ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
 // 1. SIGN UP (Persists directly in .users_registry.json on hosting)
 // ------------------------------------------------------------------
 if ($action === 'signup') {
@@ -215,6 +345,21 @@ if ($action === 'signup') {
         http_response_code(409);
         echo json_encode(['success' => false, 'error' => 'An account with this email address already exists. Please Sign In instead.']);
         exit;
+    }
+
+    // Verify Email OTP on server unless registered via Google OAuth
+    $authProvider = strtolower(trim((string)($input['auth_provider'] ?? 'email')));
+    $otps = read_store($OTPS_FILE, function() { return []; });
+    if ($authProvider !== 'google') {
+        $otpRec = $otps[$email] ?? null;
+        $expectedToken = $otpRec ? hash('sha256', $email . '|' . ($otpRec['code'] ?? '') . '|wovzo_otp_salt') : '';
+        $passedToken = trim((string)($input['otp_token'] ?? ''));
+        $otpOk = $otpRec && !empty($otpRec['verified']) && ($passedToken === '' || hash_equals($expectedToken, $passedToken));
+        if (!$otpOk) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Email OTP verification is required before creating an account.']);
+            exit;
+        }
     }
 
     // Check duplicate verified handle across users
@@ -295,6 +440,10 @@ if ($action === 'signup') {
 
     $users[$email] = $newUser;
     write_store($USERS_FILE, $users);
+    if (isset($otps[$email])) {
+        unset($otps[$email]);
+        write_store($OTPS_FILE, $otps);
+    }
 
     echo json_encode(['success' => true, 'user' => sanitize_user($newUser)]);
     exit;
