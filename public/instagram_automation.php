@@ -137,41 +137,71 @@ function find_token_for_media($tokensFile, $rules, $mediaId) {
     return null;
 }
 
-function maybe_upgrade_ig_token($tokensFile, $tokenRec) {
+function save_upgraded_ig_token($tokensFile, $tokenRec, $newTok, $expIn) {
+    $meResp = ig_http_get("https://graph.instagram.com/v21.0/me?fields=id,user_id,username", ['Authorization: Bearer ' . $newTok]);
+    $tokens = read_json($tokensFile);
+    $h = strtolower($tokenRec['handle']);
+    $updated = [
+        'handle'            => $h,
+        'ig_user_id'        => (string)($meResp['body']['user_id'] ?? $tokenRec['ig_user_id'] ?? ''),
+        'access_token'      => $newTok,
+        'expires_at'        => date('c', time() + $expIn),
+        'connected_at'      => $tokenRec['connected_at'] ?? date('c'),
+        'last_refreshed_at' => date('c'),
+    ];
+    $tokens[$h] = $updated;
+    if (!empty($updated['ig_user_id'])) $tokens['id:' . $updated['ig_user_id']] = $updated;
+    if (!empty($meResp['body']['id'])) $tokens['id:' . $meResp['body']['id']] = $updated;
+    write_json($tokensFile, $tokens);
+
+    ig_http_post_form("https://graph.instagram.com/v21.0/me/subscribed_apps", [
+        'subscribed_fields' => 'comments,messages',
+        'access_token'      => $newTok,
+    ]);
+    return $updated;
+}
+
+function maybe_upgrade_ig_token($tokensFile, $tokenRec, $forceRefresh = false) {
     if (empty($tokenRec['access_token']) || empty($tokenRec['handle'])) return $tokenRec;
+    $now = time();
     $expTs = !empty($tokenRec['expires_at']) ? strtotime($tokenRec['expires_at']) : 0;
-    // Upgrade short-lived tokens (< 24h left) to 60-day long-lived token & ensure webhook subscription
-    if ($expTs > 0 && ($expTs - time()) < 86400) {
+
+    // 1. Upgrade short-lived tokens (< 24h left or missing expiry) to 60-day long-lived token
+    if ($expTs === 0 || ($expTs - $now) < 86400) {
         $exResp = ig_http_get("https://graph.instagram.com/access_token?" . http_build_query([
             'grant_type'    => 'ig_exchange_token',
             'client_secret' => '74b2d417e51cc05df3f0de3a6a594d3d',
             'access_token'  => $tokenRec['access_token'],
         ]));
-        $newTok = $exResp['body']['access_token'] ?? $tokenRec['access_token'];
+        $newTok = $exResp['body']['access_token'] ?? '';
         $expIn  = (int)($exResp['body']['expires_in'] ?? 0);
-        if (!empty($exResp['body']['access_token']) && $expIn > 86400) {
-            $meResp = ig_http_get("https://graph.instagram.com/v21.0/me?fields=id,user_id,username", ['Authorization: Bearer ' . $newTok]);
-            $tokens = read_json($tokensFile);
-            $h = strtolower($tokenRec['handle']);
-            $updated = [
-                'handle'       => $h,
-                'ig_user_id'   => (string)($meResp['body']['user_id'] ?? $tokenRec['ig_user_id'] ?? ''),
-                'access_token' => $newTok,
-                'expires_at'   => date('c', time() + $expIn),
-                'connected_at' => $tokenRec['connected_at'] ?? date('c'),
-            ];
-            $tokens[$h] = $updated;
-            if (!empty($updated['ig_user_id'])) $tokens['id:' . $updated['ig_user_id']] = $updated;
-            if (!empty($meResp['body']['id'])) $tokens['id:' . $meResp['body']['id']] = $updated;
-            write_json($tokensFile, $tokens);
-
-            ig_http_post_form("https://graph.instagram.com/v21.0/me/subscribed_apps", [
-                'subscribed_fields' => 'comments,messages',
-                'access_token'      => $newTok,
-            ]);
-            return $updated;
+        if ($newTok !== '' && $expIn > 86400) {
+            return save_upgraded_ig_token($tokensFile, $tokenRec, $newTok, $expIn);
         }
     }
+
+    // 2. Auto-renew active 60-day token via ig_refresh_token so it never expires
+    //    (Meta allows refresh once token is >= 24h old; we renew whenever < 45 days remain or $forceRefresh is true)
+    if ($expTs > $now) {
+        $remaining = $expTs - $now;
+        $lastTs = !empty($tokenRec['last_refreshed_at'])
+            ? strtotime($tokenRec['last_refreshed_at'])
+            : (!empty($tokenRec['connected_at']) ? strtotime($tokenRec['connected_at']) : ($expTs - 5184000));
+        $ageSec = $lastTs > 0 ? ($now - $lastTs) : 0;
+
+        if ($ageSec >= 86400 && ($forceRefresh || $remaining < (45 * 86400))) {
+            $refResp = ig_http_get("https://graph.instagram.com/refresh_access_token?" . http_build_query([
+                'grant_type'   => 'ig_refresh_token',
+                'access_token' => $tokenRec['access_token'],
+            ]));
+            $newTok = $refResp['body']['access_token'] ?? '';
+            $expIn  = (int)($refResp['body']['expires_in'] ?? 0);
+            if ($newTok !== '' && $expIn > 86400) {
+                return save_upgraded_ig_token($tokensFile, $tokenRec, $newTok, $expIn);
+            }
+        }
+    }
+
     return $tokenRec;
 }
 
@@ -1177,9 +1207,51 @@ if ($action === 'disconnect_ig') {
 }
 
 // ------------------------------------------------------------------
+// 0D. BACKGROUND CRON TICK / AUTO-REFRESH ALL 60-DAY IG TOKENS & DM QUEUE
+// ------------------------------------------------------------------
+if ($action === 'cron_tick' || $action === 'refresh_tokens') {
+    $forceRefresh = !empty($_GET['force']) || !empty($body['force']);
+    $tokensMap = read_json($TOKENS_FILE);
+    $checked = 0;
+    $refreshed = 0;
+    $tokenStatus = [];
+    foreach ($tokensMap as $k => $rec) {
+        if (strpos($k, 'id:') === 0 || empty($rec['access_token']) || empty($rec['handle'])) continue;
+        $checked++;
+        $beforeExp = (string)($rec['expires_at'] ?? '');
+        $afterRec = maybe_upgrade_ig_token($TOKENS_FILE, $rec, $forceRefresh);
+        $afterExp = (string)($afterRec['expires_at'] ?? '');
+        $didRefresh = ($afterExp !== '' && $afterExp !== $beforeExp);
+        if ($didRefresh) $refreshed++;
+        $expTs = $afterExp !== '' ? strtotime($afterExp) : 0;
+        $daysLeft = $expTs > 0 ? round(($expTs - time()) / 86400, 1) : 0;
+        $tokenStatus[] = [
+            'handle'            => $afterRec['handle'],
+            'expires_at'        => $afterExp,
+            'days_left'         => $daysLeft,
+            'refreshed_now'     => $didRefresh,
+            'last_refreshed_at' => $afterRec['last_refreshed_at'] ?? null,
+        ];
+    }
+    $queueProcessed = process_due_dm_queue($QUEUE_FILE, $TOKENS_FILE, $AUTOMATIONS_FILE, $LOGS_FILE, $CLICKS_FILE);
+    echo json_encode([
+        'success'          => true,
+        'accounts_checked' => $checked,
+        'tokens_refreshed' => $refreshed,
+        'queue_processed'  => $queueProcessed,
+        'tokens'           => $tokenStatus,
+    ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
 // 1. CONNECTION STATUS & AUTOMATION RULES (GET)
 // ------------------------------------------------------------------
 if ($action === 'get_automations' || ($action === '' && $_SERVER['REQUEST_METHOD'] === 'GET')) {
+    if ($igConnected && $tokenRec) {
+        $tokenRec = maybe_upgrade_ig_token($TOKENS_FILE, $tokenRec);
+        $igConnected = !empty($tokenRec['access_token']);
+    }
     $rules = read_json($AUTOMATIONS_FILE);
     $filtered = array_values(array_filter($rules, function($r) use ($handle) {
         if (empty($handle)) return false;
@@ -1510,6 +1582,11 @@ if ($action === 'scan_comments') {
             $comments = $cResp['body']['data'] ?? [];
             foreach ($comments as $c) {
                 $commentsSeen++;
+                $cTs = !empty($c['timestamp']) ? strtotime((string)$c['timestamp']) : 0;
+                // Meta Private Replies expire after 7 days; skip older comments cleanly
+                if ($cTs > 0 && (time() - $cTs) > (6 * 86400)) {
+                    continue;
+                }
                 $cId = (string)($c['id'] ?? '');
                 $cText = trim((string)($c['text'] ?? ''));
                 $cUser = (string)($c['username'] ?? $c['from']['username'] ?? '');
