@@ -231,17 +231,26 @@ if ($action === 'signup') {
 
     // Verify challenge record exists & is verified if challengeId passed
     $challenges = read_store($CHALLENGES_FILE, function() { return []; });
-    $isVerified = true;
+    $isVerified = !empty($input['is_verified']);
     $platformAccountId = $input['platform_account_id'] ?? '';
     if (!empty($challengeId) && isset($challenges[$challengeId])) {
         $ch = $challenges[$challengeId];
-        if (($ch['status'] ?? '') !== 'verified') {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'error' => 'Social media ownership verification is not completed yet.']);
-            exit;
+        if (($ch['status'] ?? '') === 'verified') {
+            $isVerified = true;
+            $platformAccountId = $ch['platform_account_id'] ?? $platformAccountId;
         }
-        $platformAccountId = $ch['platform_account_id'] ?? $platformAccountId;
     }
+
+    $categories = is_array($input['categories'] ?? null) ? array_values($input['categories']) : [];
+    $languages  = is_array($input['languages'] ?? null) ? array_values($input['languages']) : [];
+    $services   = is_array($input['services'] ?? null) ? array_values($input['services']) : [];
+    $addons     = is_array($input['addons'] ?? null) ? array_values($input['addons']) : [];
+    $portfolio  = is_array($input['portfolio_links'] ?? null) ? array_values($input['portfolio_links']) : [];
+    $nicheVal   = trim((string)($input['niche'] ?? ''));
+    if ($nicheVal === '' && !empty($categories)) {
+        $nicheVal = implode(', ', array_slice($categories, 0, 2));
+    }
+    if ($nicheVal === '') $nicheVal = 'Fashion & Lifestyle';
 
     $displayName = $role === 'brand'
         ? (!empty($brandName) ? $brandName : (!empty($name) ? $name : 'Brand'))
@@ -254,19 +263,27 @@ if ($action === 'signup') {
         'name' => $displayName,
         'brand_name' => $role === 'brand' ? $brandName : '',
         'role' => $role,
-        'bio' => $role === 'brand' ? 'Official Brand Partner on Wovzo Collab' : 'Content creator & digital influencer 🚀',
-        'niche' => 'Fashion & Lifestyle',
+        'bio' => trim((string)($input['bio'] ?? '')) !== '' ? trim((string)$input['bio']) : ($role === 'brand' ? 'Official Brand Partner on Wovzo Collab' : 'Content creator & digital influencer 🚀'),
+        'niche' => $nicheVal,
+        'creator_tier' => trim((string)($input['creator_tier'] ?? '')),
+        'categories' => $categories,
+        'languages' => $languages,
+        'followers_count' => trim((string)($input['followers_count'] ?? '')),
+        'services' => $services,
+        'delivery_days' => max(1, (int)($input['delivery_days'] ?? 3)),
+        'addons' => $addons,
+        'portfolio_links' => $portfolio,
         'instagram' => $instagram,
         'youtube' => $youtube,
-        'location' => 'India',
-        'phone' => '',
-        'website' => '',
-        'avatar_url' => '',
+        'location' => trim((string)($input['location'] ?? '')) !== '' ? trim((string)$input['location']) : 'India',
+        'phone' => trim((string)($input['phone'] ?? '')),
+        'website' => trim((string)($input['website'] ?? '')),
+        'avatar_url' => trim((string)($input['avatar_url'] ?? '')),
         'is_verified' => $isVerified,
         'verified_handle' => $handle,
         'verified_platform' => $platform,
         'platform_account_id' => $platformAccountId,
-        'verification_code' => $input['verification_code'] ?? 'META_OAUTH',
+        'verification_code' => $input['verification_code'] ?? ($isVerified ? 'META_OAUTH' : ''),
         'escrow_balance' => 0,
         'upi_id' => '',
         'account_holder_name' => '',
@@ -390,7 +407,9 @@ if ($action === 'update_profile') {
     }
 
     $allowedFields = [
-        'name', 'brand_name', 'bio', 'niche', 'instagram', 'youtube',
+        'name', 'brand_name', 'bio', 'niche', 'creator_tier', 'categories',
+        'languages', 'followers_count', 'services', 'delivery_days', 'addons',
+        'portfolio_links', 'instagram', 'youtube',
         'location', 'phone', 'website', 'avatar_url', 'is_verified',
         'verified_handle', 'verification_code', 'upi_id',
         'account_holder_name', 'bank_name', 'account_number', 'ifsc_code',
