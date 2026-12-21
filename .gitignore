@@ -45,5 +45,14 @@ public/.users_registry.json
 public/.wovzo_*.json
 public/.instagram_*.json
 public/.verification_challenges.json
+public/.social_oauth_config.json
+public/.fb_tokens.json
+public/.yt_tokens.json
+public/.cross_post_*.json
+public/.cross_post_media/
 .instagram_*.json
 .wovzo_*.json
+.fb_tokens.json
+.yt_tokens.json
+.cross_post_*.json
+.social_oauth_config.json
