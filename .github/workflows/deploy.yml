@@ -97,6 +97,9 @@ jobs:
           mkdir -p -f "${TARGET_DIR}dashboard/creator/studio"
           cd "${TARGET_DIR}dashboard/creator/studio"
           put ./out/dashboard/creator/studio/index.html
+          mkdir -p -f "${TARGET_DIR}dashboard/creator/settings"
+          cd "${TARGET_DIR}dashboard/creator/settings"
+          put ./out/dashboard/creator/settings/index.html
           mkdir -p -f "${TARGET_DIR}legal/terms"
           cd "${TARGET_DIR}legal/terms"
           put ./out/legal/terms/index.html

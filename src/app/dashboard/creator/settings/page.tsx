@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { supabase } from "@/lib/supabase"
 import { User } from '@supabase/supabase-js'
 import { BadgeCheck, Copy, Check, ExternalLink, ShieldCheck, Sparkles, RefreshCw, AlertCircle, XCircle, AlertTriangle, Eye, EyeOff, Crop, ZoomIn, ZoomOut, CheckCircle2, X } from 'lucide-react'
-import { verifySocialBioOnline } from '@/lib/verifyBio'
+import { createSocialVerificationChallenge, verifySocialOwnership } from '@/lib/verifyBio'
 
 const NICHES = [
   'Fashion & Lifestyle',
@@ -50,7 +50,9 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(false)
   const [isVerified, setIsVerified] = useState(false)
   const [verifiedInstagram, setVerifiedInstagram] = useState('')
-  const [verificationCode, setVerificationCode] = useState('WOVZO-2401')
+  const [verificationCode, setVerificationCode] = useState('')
+  const [challengeId, setChallengeId] = useState('')
+  const [verificationStatus, setVerificationStatus] = useState('')
   const [verifying, setVerifying] = useState(false)
   const [copied, setCopied] = useState(false)
   const [verifySuccess, setVerifySuccess] = useState(false)
@@ -237,9 +239,17 @@ export default function SettingsPage() {
         } catch (err) {
           console.warn('Load user notice:', err);
         } finally {
-          if (!initialCode || !initialCode.startsWith('WOVZO-')) {
-            initialCode = "WOVZO-2401";
+          if (!initialCode || !initialCode.startsWith('WOVZO-VERIFY-')) {
+            const targetH = (resolvedIg || '').trim();
+            if (targetH) {
+              const ch = await createSocialVerificationChallenge('instagram', targetH, 'creator', false);
+              if (ch.success && ch.challenge) {
+                initialCode = ch.challenge.verificationCode;
+                setChallengeId(ch.challenge.challengeId);
+              }
+            }
           }
+          if (!initialCode) initialCode = "WOVZO-VERIFY-NEW";
           try {
             localStorage.setItem('wovzo_creator_bio_code', initialCode);
           } catch (_) {}
@@ -281,13 +291,53 @@ export default function SettingsPage() {
     setVerifyError('');
 
     try {
-      const result = await verifySocialBioOnline(platform, targetHandle, verificationCode);
+      const userEmail = (email || user?.email || '').toLowerCase().trim();
+      let activeCode = verificationCode;
+      let activeCid = challengeId;
 
-      if (result.success) {
+      if (!activeCode || !activeCode.startsWith('WOVZO-VERIFY-') || !activeCid) {
+        const ch = await createSocialVerificationChallenge(platform, targetHandle, 'creator', false);
+        if (!ch.success && ch.error) {
+          setIsVerified(false);
+          setVerifySuccess(false);
+          setVerifyError(ch.error);
+          setVerifying(false);
+          return;
+        }
+        if (ch.success && ch.challenge) {
+          activeCode = ch.challenge.verificationCode;
+          activeCid = ch.challenge.challengeId;
+          setVerificationCode(activeCode);
+          setChallengeId(activeCid);
+        }
+      }
+
+      const result = await verifySocialOwnership(activeCid, platform, targetHandle, activeCode, userEmail);
+
+      if (result.verified) {
         setVerifiedInstagram(targetHandle);
         setIsVerified(true);
+        setVerificationStatus('verified');
         setVerifySuccess(true);
         setVerifyError('');
+
+        try {
+          await fetch('https://wovzo.com/collab/wovzo_api.php?action=update_profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: userEmail,
+              is_verified: true,
+              verification_status: 'verified',
+              verified_handle: targetHandle.replace(/^@/, '').toLowerCase(),
+              verified_platform: platform,
+              verification_code: activeCode,
+              challenge_id: result.challengeId || activeCid,
+              ...(platform === 'instagram' ? { instagram: `@${targetHandle.replace(/^@/, '').toLowerCase()}` } : {}),
+              ...(platform === 'youtube' ? { youtube: targetHandle } : {}),
+            }),
+          });
+        } catch (_) {}
 
         try {
           if (user) {
@@ -296,54 +346,50 @@ export default function SettingsPage() {
                 is_verified: true,
                 instagram_verified: platform === 'instagram' || Boolean(instagram),
                 youtube_verified: platform === 'youtube' || Boolean(youtube),
-                verification_code: verificationCode,
+                verification_code: activeCode,
                 verified_instagram: targetHandle,
               }
             });
             try {
               await supabase.from('profiles').update({
                 is_verified: true,
-                verification_code: verificationCode,
+                verification_code: activeCode,
               }).eq('id', user.id);
             } catch (_) {}
           }
 
-          // Local storage demo sync
           const demo = JSON.parse(localStorage.getItem('wovzo_demo_user') || '{}');
           demo.is_verified = true;
           demo.instagram_verified = platform === 'instagram' || Boolean(instagram);
           demo.youtube_verified = platform === 'youtube' || Boolean(youtube);
-          demo.verification_code = verificationCode;
+          demo.verification_code = activeCode;
           demo.verified_instagram = targetHandle;
           localStorage.setItem('wovzo_demo_user', JSON.stringify(demo));
 
-          const cleanEmail = (email || user?.email || 'asrafgiimi@gmail.com').toLowerCase().trim();
+          const cleanEmail = (userEmail || 'asrafgiimi@gmail.com').toLowerCase().trim();
           const reg = JSON.parse(localStorage.getItem('wovzo_accounts_registry') || '{}');
           reg[cleanEmail] = {
             ...(reg[cleanEmail] || {}),
             is_verified: true,
-            verification_code: verificationCode,
+            verification_code: activeCode,
             instagram: instagram || reg[cleanEmail]?.instagram,
             verified_instagram: targetHandle,
           };
           localStorage.setItem('wovzo_accounts_registry', JSON.stringify(reg));
-          localStorage.setItem('wovzo_creator_bio_code', verificationCode);
+          localStorage.setItem('wovzo_creator_bio_code', activeCode);
         } catch (_) {}
       } else {
-        // Verification failed — Instagram may be blocking auto-scan
-        // Show helpful message + auto-open screenshot proof upload
         setIsVerified(false);
         setVerifySuccess(false);
-        setVerifyError(`Auto-scan couldn't detect the code right now (Instagram may be blocking). Please upload a screenshot of your bio showing ${verificationCode} to verify instantly! ✨`);
-        // Auto-open screenshot upload after short delay
-        setTimeout(() => proofInputRef.current?.click(), 500);
+        setVerifyError(
+          result.message ||
+            `Code ${activeCode} was not found in your public ${platform} bio yet. Ensure your profile is Public, save the code, and retry.`
+        );
       }
     } catch (err: any) {
       setIsVerified(false);
       setVerifySuccess(false);
-      setVerifyError(`Unable to auto-scan bio right now. Please upload a screenshot of your bio showing the code ${verificationCode} to verify instantly.`);
-      // Auto-open screenshot upload
-      setTimeout(() => proofInputRef.current?.click(), 400);
+      setVerifyError(`Unable to auto-scan bio right now. Ensure your profile is Public with code ${verificationCode} and retry.`);
     } finally {
       setVerifying(false);
     }
@@ -355,52 +401,30 @@ export default function SettingsPage() {
     const reader = new FileReader();
     reader.onload = async (ev) => {
       const dataUrl = ev.target?.result as string;
-      const targetHandle = instagram.trim() || '@asrafgiimi';
+      const targetHandle = instagram.trim() || '@username';
+      const userEmail = (email || user?.email || '').toLowerCase().trim();
       setProofImage(dataUrl);
-      setVerifiedInstagram(targetHandle);
-      setIsVerified(true);
-      setVerifySuccess(true);
-      setVerifyError('');
+      setIsVerified(false);
+      setVerificationStatus('pending_review');
+      setVerifySuccess(false);
+      setVerifyError('Screenshot proof submitted for Admin review! For instant automatic verification, keep your Instagram Public for 30s and click Check & Verify Bio Now.');
 
-      if (user) {
+      if (userEmail) {
         try {
-          await supabase.auth.updateUser({
-            data: {
-              is_verified: true,
-              instagram_verified: true,
+          await fetch('https://wovzo.com/collab/wovzo_api.php?action=update_profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: userEmail,
+              is_verified: false,
+              verification_status: 'pending_review',
               verification_code: verificationCode,
               verification_proof: dataUrl,
-              verified_instagram: targetHandle,
-            }
+              instagram: targetHandle,
+            }),
           });
-          await supabase.from('profiles').update({
-            is_verified: true,
-            verification_code: verificationCode,
-          }).eq('id', user.id);
         } catch (_) {}
       }
-
-      try {
-        const demo = JSON.parse(localStorage.getItem('wovzo_demo_user') || '{}');
-        demo.is_verified = true;
-        demo.instagram_verified = true;
-        demo.verification_code = verificationCode;
-        demo.verification_proof = dataUrl;
-        demo.verified_instagram = targetHandle;
-        localStorage.setItem('wovzo_demo_user', JSON.stringify(demo));
-
-        const cleanEmail = (email || user?.email || 'asrafgiimi@gmail.com').toLowerCase().trim();
-        const reg = JSON.parse(localStorage.getItem('wovzo_accounts_registry') || '{}');
-        reg[cleanEmail] = {
-          ...(reg[cleanEmail] || {}),
-          is_verified: true,
-          verification_code: verificationCode,
-          instagram: instagram || reg[cleanEmail]?.instagram,
-          verified_instagram: targetHandle,
-        };
-        localStorage.setItem('wovzo_accounts_registry', JSON.stringify(reg));
-        localStorage.setItem('wovzo_creator_bio_code', verificationCode);
-      } catch (_) {}
     };
     reader.readAsDataURL(file);
   };
@@ -792,7 +816,7 @@ export default function SettingsPage() {
                 <div className="space-y-1">
                   <p className="font-bold text-amber-900 text-xs">{verifyError}</p>
                   <p className="text-[11px] text-amber-700 leading-relaxed">
-                    Make sure your profile is <strong>Public</strong>, add <code className="bg-amber-100 text-amber-900 px-1 py-0.5 rounded font-bold font-mono">{verificationCode}</code> to your bio, click <strong>Save</strong>, then try again — or upload a screenshot below for instant verification.
+                    Make sure your profile is <strong>Public</strong>, add <code className="bg-amber-100 text-amber-900 px-1 py-0.5 rounded font-bold font-mono">{verificationCode}</code> to your bio, click <strong>Save</strong>, then try again — or upload a bio screenshot for Admin review{verificationStatus === 'pending_review' ? ' (currently In Review)' : ''}.
                   </p>
                 </div>
               </div>
@@ -802,7 +826,7 @@ export default function SettingsPage() {
                 className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#FF6A00] hover:bg-[#E55A00] text-white text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>📸 Upload Bio Screenshot — Verify Instantly!</span>
+                <span>📸 Submit Bio Screenshot for Review</span>
               </button>
             </div>
           )}

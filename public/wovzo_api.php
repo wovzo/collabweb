@@ -371,16 +371,17 @@ if ($action === 'signup') {
         }
     }
 
-    // Verify challenge record exists & is verified if challengeId passed
+    // Verify challenge record exists & is verified if challengeId or verified handle exists
     $challenges = read_store($CHALLENGES_FILE, function() { return []; });
-    $isVerified = !empty($input['is_verified']);
+    $isVerified = false;
     $platformAccountId = $input['platform_account_id'] ?? '';
-    if (!empty($challengeId) && isset($challenges[$challengeId])) {
-        $ch = $challenges[$challengeId];
-        if (($ch['status'] ?? '') === 'verified') {
-            $isVerified = true;
-            $platformAccountId = $ch['platform_account_id'] ?? $platformAccountId;
-        }
+    $challengeKey = "{$platform}:{$handle}";
+    if (!empty($challengeId) && isset($challenges[$challengeId]) && ($challenges[$challengeId]['status'] ?? '') === 'verified') {
+        $isVerified = true;
+        $platformAccountId = $challenges[$challengeId]['platform_account_id'] ?? $platformAccountId;
+    } elseif (!empty($handle) && isset($challenges[$challengeKey]) && ($challenges[$challengeKey]['status'] ?? '') === 'verified') {
+        $isVerified = true;
+        $platformAccountId = $challenges[$challengeKey]['platform_account_id'] ?? $platformAccountId;
     }
 
     $categories = is_array($input['categories'] ?? null) ? array_values($input['categories']) : [];
@@ -571,12 +572,34 @@ if ($action === 'update_profile') {
         'languages', 'followers_count', 'services', 'delivery_days', 'addons',
         'portfolio_links', 'instagram', 'youtube',
         'location', 'phone', 'dob', 'website', 'avatar_url', 'is_verified',
-        'verified_handle', 'verification_code', 'upi_id',
+        'verified_handle', 'verified_platform', 'verification_code',
+        'verification_status', 'verification_proof', 'upi_id',
         'account_holder_name', 'bank_name', 'account_number', 'ifsc_code',
         'escrow_balance'
     ];
+    $challenges = read_store($CHALLENGES_FILE, function() { return []; });
     foreach ($allowedFields as $field) {
         if (array_key_exists($field, $input)) {
+            if ($field === 'is_verified') {
+                if (!empty($input['is_verified'])) {
+                    // Only grant is_verified=true if user already owns it OR verify_bio.php verified the handle challenge
+                    $reqHandle = strtolower(ltrim(trim((string)($input['verified_handle'] ?? $users[$email]['instagram'] ?? '')), '@'));
+                    $reqPlat = strtolower(trim((string)($input['verified_platform'] ?? 'instagram')));
+                    $cId = trim((string)($input['challenge_id'] ?? ''));
+                    $cKey = "{$reqPlat}:{$reqHandle}";
+                    $alreadySameHandle = !empty($users[$email]['is_verified'])
+                        && strtolower(ltrim(trim((string)($users[$email]['verified_handle'] ?? '')), '@')) === $reqHandle;
+                    $hasVerifiedChallenge = (!empty($cId) && ($challenges[$cId]['status'] ?? '') === 'verified')
+                        || (!empty($reqHandle) && ($challenges[$cKey]['status'] ?? '') === 'verified');
+                    if ($alreadySameHandle || $hasVerifiedChallenge) {
+                        $users[$email]['is_verified'] = true;
+                        $users[$email]['verification_status'] = 'verified';
+                    }
+                } else {
+                    $users[$email]['is_verified'] = false;
+                }
+                continue;
+            }
             $users[$email][$field] = $input[$field];
         }
     }

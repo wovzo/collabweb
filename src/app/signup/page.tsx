@@ -730,16 +730,58 @@ export default function Signup() {
                     </div>
                   )}
 
-                  {/* Primary Connect Button (Hold Meta/Google 1-Click OAuth — Direct Account Setup Allowed) */}
-                  <div className="space-y-2.5">
-                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                  {/* Bio Code Verification (No Meta API Required) + Direct Account Setup Option */}
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-xl bg-orange-50/70 border border-orange-200 space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold">1-Click Social OAuth &amp; Automation</span>
-                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900">Coming Soon</span>
+                        <span className="text-xs font-extrabold text-gray-900 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-[#FF6A00]" />
+                          <span>Verify via Bio Code (No Meta API)</span>
+                        </span>
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-orange-100 text-[#FF6A00]">
+                          Optional • <Clock className="w-2.5 h-2.5 inline -mt-0.5" /> {formatTime(timeLeft)}
+                        </span>
                       </div>
-                      <p className="text-[11.5px] text-amber-800 leading-relaxed">
-                        You can showcase @{challenge.handle} on your Wovzo Collab profile right away and complete Bio Verification anytime inside Creator Settings.
+
+                      <div className="bg-white rounded-lg border border-orange-200 px-3 py-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-bold text-gray-400 uppercase block">1-Time Bio Code</span>
+                          <span className="font-mono text-sm font-black text-[#FF6A00] tracking-wider">{challenge.verificationCode}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleCopyCode}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55A00] text-white text-xs font-bold transition cursor-pointer"
+                          >
+                            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copied ? "Copied" : "Copy"}</span>
+                          </button>
+                          <a
+                            href={challenge.platform === 'youtube' ? `https://www.youtube.com/@${challenge.handle}` : `https://www.instagram.com/${challenge.handle}/`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Open</span>
+                          </a>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-gray-600 leading-relaxed">
+                        Paste <strong className="text-gray-800">{challenge.verificationCode}</strong> in your {challenge.platform === 'youtube' ? 'YouTube About description' : 'Instagram Bio'} (ensure profile is Public) &amp; click <strong>Verify Bio Now</strong> — or skip and verify later in Settings.
                       </p>
+
+                      <button
+                        type="button"
+                        onClick={handleVerifyNow}
+                        disabled={verifying}
+                        className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-gray-900 hover:bg-black transition flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                      >
+                        {verifying ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <BadgeCheck className="w-4 h-4 text-[#FF6A00]" />}
+                        <span>{verifying ? "Scanning Public Bio..." : "Verify Bio Now"}</span>
+                      </button>
                     </div>
 
                     <button
@@ -751,7 +793,7 @@ export default function Signup() {
                       }}
                       className="w-full py-3.5 px-5 rounded-xl text-sm font-bold text-white bg-[#FF6A00] hover:bg-[#E55A00] shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <span>Continue to Account Setup</span>
+                      <span>Skip Verification &amp; Continue to Account Setup</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
 

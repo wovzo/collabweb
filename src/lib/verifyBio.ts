@@ -35,14 +35,15 @@ export interface VerificationResult {
 }
 
 const getBaseEndpoints = () => {
-  const isLocalhost = typeof window !== 'undefined' && (
-    window.location.hostname === 'localhost' || 
-    window.location.hostname === '127.0.0.1' ||
-    window.location.hostname.includes('192.168.')
-  );
+  const isLocalHttp = typeof window !== 'undefined' &&
+    window.location.protocol === 'http:' && (
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname.includes('192.168.')
+    );
 
   return [
-    ...(isLocalhost ? ['http://localhost:3001'] : []),
+    ...(isLocalHttp ? ['http://localhost:3001'] : []),
     '/collab',
     'https://wovzo.com/collab',
   ];
@@ -124,6 +125,9 @@ export async function createSocialVerificationChallenge(
       const res = await fetch(url, { method: 'GET' });
       if (res.ok) {
         const data = await res.json();
+        if (data.success === false && data.error_code === 'HANDLE_ALREADY_VERIFIED') {
+          return { success: false, error: data.error || 'This handle is already verified on another Wovzo account.' };
+        }
         if (data.success && data.challenge_id && data.verification_code) {
           const challenge: VerificationChallenge = {
             challengeId: data.challenge_id,
@@ -179,7 +183,8 @@ export async function verifySocialOwnership(
   challengeId: string | undefined,
   platform: 'instagram' | 'youtube',
   handle: string,
-  code: string
+  code: string,
+  email?: string
 ): Promise<VerificationResult> {
   const cleanHandle = handle.trim().replace(/^@+/, '').replace(/^https?:\/\/(www\.)?(instagram\.com|youtube\.com)\//i, '').replace(/\/$/, '').toLowerCase();
   const cleanCode = code.trim().toUpperCase();
@@ -189,9 +194,10 @@ export async function verifySocialOwnership(
   for (const base of endpoints) {
     try {
       const isPhp = !base.includes(':3001');
+      const emailQ = email ? `&email=${encodeURIComponent(email.trim().toLowerCase())}` : '';
       const url = isPhp
-        ? `${base}/verify_bio.php?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&code=${encodeURIComponent(cleanCode)}&challenge_id=${encodeURIComponent(challengeId || '')}`
-        : `${base}/verify_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&code=${encodeURIComponent(cleanCode)}&challenge_id=${encodeURIComponent(challengeId || '')}`;
+        ? `${base}/verify_bio.php?action=verify&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&code=${encodeURIComponent(cleanCode)}&challenge_id=${encodeURIComponent(challengeId || '')}${emailQ}`
+        : `${base}/verify_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&code=${encodeURIComponent(cleanCode)}&challenge_id=${encodeURIComponent(challengeId || '')}${emailQ}`;
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
@@ -260,12 +266,16 @@ export async function checkChallengeStatus(
   handle: string
 ): Promise<{ found: boolean; verified: boolean; platformAccountId?: string; message?: string }> {
   const cleanHandle = handle.trim().replace(/^@+/, '').toLowerCase();
+  const isLocalHttp = typeof window !== 'undefined' &&
+    window.location.protocol === 'http:' && (
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1'
+    );
   const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
   const urls = [
-    `http://${host}:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
-    `http://localhost:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
+    ...(isLocalHttp ? [`http://${host}:3001/get_active_challenge?platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`] : []),
+    `/collab/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
     `https://wovzo.com/collab/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
-    `https://collab.wovzo.com/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`,
   ];
 
   for (const url of urls) {
@@ -305,8 +315,8 @@ export async function validateRegistrationChallenge(
   const endpoints = getBaseEndpoints();
 
   for (const base of endpoints) {
-    if (base.includes(':3001')) {
-      try {
+    try {
+      if (base.includes(':3001')) {
         const res = await fetch(`${base}/validate_registration`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -325,8 +335,18 @@ export async function validateRegistrationChallenge(
             return { allowed: false, error: data.error };
           }
         }
-      } catch (_) {}
-    }
+      } else {
+        const res = await fetch(
+          `${base}/verify_bio.php?action=get_active_challenge&platform=${platform}&handle=${encodeURIComponent(cleanHandle)}&challenge_id=${encodeURIComponent(challengeId)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data.verified) {
+            return { allowed: true, verifiedDetails: data };
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   // STRICT FAIL-CLOSED SECURITY: If server validation failed or was not reached, NEVER allow registration
