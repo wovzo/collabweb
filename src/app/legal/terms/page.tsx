@@ -5,7 +5,7 @@ import { LegalShell, LegalSection } from "@/components/LegalShell";
 export const metadata: Metadata = {
   title: "Terms of Service | Wovzo Collab",
   description:
-    "Read the Terms of Service for Wovzo Collab — the creator marketplace and Instagram automation platform connecting brands and creators.",
+    "Read the Terms of Service for Wovzo Collab — the creator marketplace platform connecting brands and creators.",
 };
 
 const TERMS_SECTIONS: LegalSection[] = [
@@ -18,12 +18,12 @@ const TERMS_SECTIONS: LegalSection[] = [
         <p>
           These Terms of Service (&ldquo;Terms&rdquo;) govern your access to and use
           of the <strong>Wovzo Collab</strong> website, Android mobile application,
-          creator marketplace, escrow billing workflow, and Instagram automation tools
+          creator marketplace, escrow billing workflow, and upcoming Creator Studio tools
           (collectively, the &ldquo;Platform&rdquo;).
         </p>
         <p>
           By creating an account, verifying your email or social handle, applying to
-          campaigns, funding brand escrow, or enabling Instagram automations, you agree
+          campaigns, funding brand escrow, or creating an account, you agree
           to be bound by these Terms and our Privacy Policy. If you are registering on
           behalf of a company or brand, you confirm you have authority to bind that
           organization.
@@ -228,8 +228,8 @@ const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     id: "instagram-automation-rules",
-    title: "10. Instagram API & Auto-DM Rules",
-    shortTitle: "10. Instagram Auto-DM",
+    title: "10. Creator Studio & Automation Tools (Coming Soon)",
+    shortTitle: "10. Studio (Coming Soon)",
     body: (
       <>
         <p>
@@ -375,7 +375,7 @@ export default function TermsOfServicePage() {
     <LegalShell
       activePage="terms"
       title="Terms of Service"
-      subtitle="These Terms of Service govern your access to and use of the Wovzo Collab creator marketplace, wallet payouts, and Instagram automation tools. Please read them carefully before creating an account."
+      subtitle="These Terms of Service govern your access to and use of the Wovzo Collab creator marketplace and wallet payouts. Please read them carefully before creating an account."
       effectiveDate="December 14, 2026"
       lastUpdated="December 14, 2026"
       sections={TERMS_SECTIONS}

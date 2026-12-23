@@ -22,7 +22,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
             <strong>Creators:</strong> Influencers and UGC creators registering
-            profiles, rate cards, portfolios, and Instagram automations.
+            profiles, rate cards, portfolios, and brand collaborations.
           </li>
           <li>
             <strong>Brands:</strong> Businesses creating campaigns, reviewing creator
@@ -88,7 +88,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
         </div>
         <div>
           <h3 className="font-bold text-slate-900 mb-1">
-            E. Instagram Graph API &amp; Automation Data
+            E. Creator Studio &amp; Automation Tools (Coming Soon)
           </h3>
           <p>
             When a Creator explicitly connects their Instagram Business/Creator

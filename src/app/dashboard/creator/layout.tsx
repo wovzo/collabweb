@@ -8,6 +8,7 @@ import {
   Briefcase, 
   MessageSquare, 
   Wallet,
+  Sparkles,
   Settings, 
   LogOut 
 } from "lucide-react";
@@ -56,6 +57,13 @@ export default function CreatorDashboardLayout({
           <Link href="/dashboard/creator/messages" className={`flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition ${pathname.includes('/messages') ? 'bg-orange-50 text-[#FF6A00] font-semibold' : 'text-gray-600 hover:bg-gray-50'}`}>
             <MessageSquare className="w-5 h-5" />
             Messages
+          </Link>
+          <Link href="/dashboard/creator/studio" className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg font-medium transition ${pathname.includes('/studio') ? 'bg-orange-50 text-[#FF6A00] font-semibold' : 'text-gray-600 hover:bg-gray-50'}`}>
+            <span className="flex items-center gap-3">
+              <Sparkles className="w-5 h-5" />
+              Automate Studio
+            </span>
+            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Soon</span>
           </Link>
         </nav>
         

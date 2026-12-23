@@ -348,35 +348,36 @@ export default function Signup() {
     e.preventDefault();
     setSubmitError(null);
 
-    // CRITICAL SECURITY ENFORCEMENT: Block if not verified
-    if (!isVerified || !challenge) {
-      setSubmitError("Mandatory social media ownership verification required. Please verify your Instagram or YouTube account first.");
-      setStep(1);
-      return;
-    }
+    const normRole = role === "brand" ? "brand" : "influencer";
+    const activeHandle = (verifiedHandle || handle || "").trim().replace(/^@+/, "");
 
     setLoading(true);
 
     try {
       const cleanEmail = email.toLowerCase().trim();
-      const normRole = role === "brand" ? "brand" : "influencer";
-      const cleanIg = selectedPlatform === "instagram" ? verifiedHandle : "";
-      const cleanYt = selectedPlatform === "youtube" ? verifiedHandle : "";
+      const cleanIg = selectedPlatform === "instagram" ? activeHandle : "";
+      const cleanYt = selectedPlatform === "youtube" ? activeHandle : "";
       const displayName = normRole === "brand" ? (brandName.trim() || name.trim() || "Brand") : (name.trim() || "Creator");
 
-      // 1. Server-side challenge validation check
-      const validation = await validateRegistrationChallenge(
-        challenge.challengeId,
-        challenge.platform,
-        verifiedHandle,
-        normRole === 'brand' ? 'brand' : 'creator'
-      );
+      // 1. Optional server-side challenge validation when OAuth/bio was completed
+      if (isVerified && challenge) {
+        const validation = await validateRegistrationChallenge(
+          challenge.challengeId,
+          challenge.platform,
+          verifiedHandle,
+          normRole === 'brand' ? 'brand' : 'creator'
+        );
 
-      if (!validation.allowed) {
-        setSubmitError(validation.error || "Verification challenge invalid or expired. Please re-verify your social profile.");
-        setLoading(false);
-        return;
+        if (!validation.allowed) {
+          setSubmitError(validation.error || "Verification challenge invalid or expired. Please try again.");
+          setLoading(false);
+          return;
+        }
       }
+
+      const finalHandle = (verifiedHandle || handle || '').trim().replace(/^@+/, '');
+      const cleanIgFinal = selectedPlatform === "instagram" ? finalHandle : "";
+      const cleanYtFinal = selectedPlatform === "youtube" ? finalHandle : "";
 
       // 2. Prevent duplicate social account linking locally
       const reg = JSON.parse(localStorage.getItem("wovzo_accounts_registry") || "{}");
@@ -386,12 +387,12 @@ export default function Signup() {
         return;
       }
 
-      const duplicateHandle = Object.values(reg).find((acc: any) => 
-        (selectedPlatform === 'instagram' && acc.instagram && acc.instagram.toLowerCase().replace('@', '') === verifiedHandle.toLowerCase()) ||
-        (selectedPlatform === 'youtube' && acc.youtube && acc.youtube.toLowerCase() === verifiedHandle.toLowerCase())
-      );
+      const duplicateHandle = activeHandle ? Object.values(reg).find((acc: any) => 
+        (selectedPlatform === 'instagram' && acc.instagram && acc.instagram.toLowerCase().replace('@', '') === activeHandle.toLowerCase()) ||
+        (selectedPlatform === 'youtube' && acc.youtube && acc.youtube.toLowerCase() === activeHandle.toLowerCase())
+      ) : null;
       if (duplicateHandle) {
-        setSubmitError(`The ${selectedPlatform} account (@${verifiedHandle}) is already linked to another Wovzo account.`);
+        setSubmitError(`The ${selectedPlatform} account (@${activeHandle}) is already linked to another Wovzo account.`);
         setLoading(false);
         return;
       }
@@ -406,16 +407,16 @@ export default function Signup() {
             brand_name: normRole === "brand" ? brandName.trim() : "",
             contact_name: name.trim(),
             role: normRole,
-            instagram: cleanIg ? `@${cleanIg}` : "",
-            youtube: cleanYt,
-            is_verified: true,
-            verified_handle: verifiedHandle,
+            instagram: cleanIgFinal ? `@${cleanIgFinal}` : "",
+            youtube: cleanYtFinal,
+            is_verified: Boolean(isVerified),
+            verified_handle: finalHandle,
             verified_platform: selectedPlatform,
             platform_account_id: verifiedPlatformAccountId,
-            verification_challenge_id: challenge.challengeId,
-            verification_code: challenge.verificationCode,
-            instagram_verified: selectedPlatform === "instagram",
-            youtube_verified: selectedPlatform === "youtube",
+            verification_challenge_id: challenge?.challengeId || "",
+            verification_code: challenge?.verificationCode || "",
+            instagram_verified: Boolean(isVerified) && selectedPlatform === "instagram",
+            youtube_verified: Boolean(isVerified) && selectedPlatform === "youtube",
           }
         }
       });
@@ -436,13 +437,13 @@ export default function Signup() {
         name: displayName,
         brand_name: normRole === "brand" ? brandName.trim() : "",
         contact_name: name.trim(),
-        instagram: cleanIg ? `@${cleanIg}` : "",
-        youtube: cleanYt,
-        is_verified: true,
-        verified_handle: verifiedHandle,
+        instagram: cleanIgFinal ? `@${cleanIgFinal}` : "",
+        youtube: cleanYtFinal,
+        is_verified: Boolean(isVerified),
+        verified_handle: finalHandle,
         verified_platform: selectedPlatform,
         platform_account_id: verifiedPlatformAccountId,
-        verification_code: challenge.verificationCode,
+        verification_code: challenge?.verificationCode || "",
       };
       localStorage.setItem("wovzo_accounts_registry", JSON.stringify(reg));
       localStorage.setItem("wovzo_demo_user", JSON.stringify({
@@ -457,14 +458,14 @@ export default function Signup() {
             id: authData.user.id,
             name: displayName,
             role: normRole,
-            instagram: cleanIg ? `@${cleanIg}` : "",
-            youtube: cleanYt,
-            is_verified: true,
-            verified_handle: verifiedHandle,
+            instagram: cleanIgFinal ? `@${cleanIgFinal}` : "",
+            youtube: cleanYtFinal,
+            is_verified: Boolean(isVerified),
+            verified_handle: finalHandle,
             verified_platform: selectedPlatform,
-            verification_code: challenge.verificationCode,
-            instagram_verified: selectedPlatform === "instagram",
-            youtube_verified: selectedPlatform === "youtube",
+            verification_code: challenge?.verificationCode || "",
+            instagram_verified: Boolean(isVerified) && selectedPlatform === "instagram",
+            youtube_verified: Boolean(isVerified) && selectedPlatform === "youtube",
           });
         } catch (_) {}
       }
@@ -729,46 +730,29 @@ export default function Signup() {
                     </div>
                   )}
 
-                  {/* Primary Connect Button */}
+                  {/* Primary Connect Button (Hold Meta/Google 1-Click OAuth — Direct Account Setup Allowed) */}
                   <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={handleOpenSocialOAuth}
-                      className="w-full py-4 px-5 rounded-xl text-sm font-bold text-white shadow-lg transition flex items-center justify-center gap-2.5 cursor-pointer transform active:scale-[0.99]"
-                      style={{
-                        background: challenge.platform === 'youtube'
-                          ? 'linear-gradient(135deg, #FF0000, #CC0000)'
-                          : 'linear-gradient(45deg, #F58529, #DD2A7B, #8134AF, #515BD4)',
-                        boxShadow: challenge.platform === 'youtube'
-                          ? '0 8px 24px rgba(204,0,0,0.25)'
-                          : '0 8px 24px rgba(221,42,123,0.25)',
-                      }}
-                    >
-                      {challenge.platform === 'youtube' ? (
-                        <YoutubeIcon className="w-5 h-5 fill-white" />
-                      ) : (
-                        <InstagramIcon className="w-5 h-5" />
-                      )}
-                      <span>Connect with {challenge.platform === 'youtube' ? 'YouTube (Google OAuth)' : 'Instagram (Meta OAuth)'}</span>
-                    </button>
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold">1-Click Social OAuth &amp; Automation</span>
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900">Coming Soon</span>
+                      </div>
+                      <p className="text-[11.5px] text-amber-800 leading-relaxed">
+                        You can showcase @{challenge.handle} on your Wovzo Collab profile right away and complete Bio Verification anytime inside Creator Settings.
+                      </p>
+                    </div>
 
                     <button
                       type="button"
-                      onClick={handleCheckAuthStatus}
-                      disabled={verifying}
-                      className="w-full py-3 px-4 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => {
+                        setIsVerified(false);
+                        setVerifiedHandle(challenge.handle);
+                        setStep(3);
+                      }}
+                      className="w-full py-3.5 px-5 rounded-xl text-sm font-bold text-white bg-[#FF6A00] hover:bg-[#E55A00] shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      {verifying ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          <span>Checking Authorization Status...</span>
-                        </>
-                      ) : (
-                        <>
-                          <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>I've Authorized – Confirm Verification</span>
-                        </>
-                      )}
+                      <span>Continue to Account Setup</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
 
                     <button
@@ -781,7 +765,7 @@ export default function Signup() {
                   </div>
 
                   <p className="text-[11px] text-center text-gray-400">
-                    🔒 Protected by official OAuth 2.0. Wovzo does not receive your password or private direct messages.
+                    🔒 Wovzo never requests your social media password.
                   </p>
                 </>
               )}
@@ -789,24 +773,24 @@ export default function Signup() {
           )}
 
           {/* ================= STEP 3: ACCOUNT REGISTRATION ================= */}
-          {step === 3 && isVerified && (
+          {step === 3 && (
             <form onSubmit={handleFinalSignup} className="space-y-4 animate-in fade-in">
-              {/* Verified Badge Banner */}
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
+              {/* Handle Showcase / Verified Banner */}
+              <div className={`p-3.5 rounded-xl flex items-center justify-between border ${isVerified ? 'bg-emerald-50 border-emerald-200' : 'bg-orange-50/70 border-orange-200'}`}>
                 <div className="flex items-center gap-2">
-                  <BadgeCheck className="w-5 h-5 text-emerald-600 fill-emerald-600" />
+                  <BadgeCheck className={`w-5 h-5 ${isVerified ? 'text-emerald-600 fill-emerald-600' : 'text-[#FF6A00]'}`} />
                   <div>
-                    <span className="block text-xs font-bold text-emerald-900">
-                      Ownership Verified!
+                    <span className={`block text-xs font-bold ${isVerified ? 'text-emerald-900' : 'text-gray-900'}`}>
+                      {isVerified ? 'Ownership Verified!' : 'Social Profile Selected'}
                     </span>
-                    <span className="text-[11px] text-emerald-700">
-                      @{verifiedHandle} on {selectedPlatform}
+                    <span className={`text-[11px] ${isVerified ? 'text-emerald-700' : 'text-gray-600'}`}>
+                      @{verifiedHandle || handle.replace(/^@+/, '')} on {selectedPlatform}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded-full uppercase">
-                    Verified
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${isVerified ? 'bg-emerald-200 text-emerald-900' : 'bg-orange-200/80 text-orange-900'}`}>
+                    {isVerified ? 'Verified' : 'Profile'}
                   </span>
                   <button
                     type="button"

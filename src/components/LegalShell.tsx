@@ -192,7 +192,7 @@ export function LegalShell({
               </div>
               <p className="text-xs leading-relaxed text-slate-600">
                 Wovzo Collab is an influencer &amp; UGC creator marketplace and
-                Instagram automation platform facilitating creator discovery,
+                creator marketplace platform facilitating creator discovery,
                 campaign management, escrow payouts, and official Meta API
                 engagement workflows.
               </p>
