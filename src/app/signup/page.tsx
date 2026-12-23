@@ -504,7 +504,7 @@ export default function Signup() {
           </h2>
           <div className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-[#FF6A00] text-xs font-bold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Mandatory Social Media Verification</span>
+            <span>Creator &amp; Brand Collaboration Hub</span>
           </div>
         </div>
 
@@ -519,7 +519,7 @@ export default function Signup() {
           <div className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition ${
             step === 2 ? 'bg-[#FF6A00] text-white shadow-sm' : isVerified || step > 2 ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-400'
           }`}>
-            <span>2. Connect Social</span>
+            <span>2. Social Profile</span>
           </div>
           <div className="w-4 h-0.5 bg-gray-200"></div>
           <div className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition ${
@@ -571,7 +571,7 @@ export default function Signup() {
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
-                  Verify Ownership With
+                  Primary Social Platform
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
@@ -640,7 +640,7 @@ export default function Signup() {
                   </>
                 ) : (
                   <>
-                    <span>Continue to Social Verification</span>
+                    <span>Continue</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -697,10 +697,10 @@ export default function Signup() {
                       )}
                     </div>
                     <h3 className="text-lg font-bold text-gray-900">
-                      Verify Ownership of @{challenge.handle}
+                      Social Profile Showcase (@{challenge.handle})
                     </h3>
                     <p className="text-xs text-gray-600 max-w-xs mx-auto">
-                      Connect your official {challenge.platform === 'youtube' ? 'YouTube channel' : 'Instagram account'} via 1-click authorization. No bio editing or codes needed!
+                      Your public {challenge.platform === 'youtube' ? 'YouTube channel' : 'Instagram handle'} will appear on your Wovzo Collab profile for brand discovery.
                     </p>
                   </div>
 
@@ -708,15 +708,15 @@ export default function Signup() {
                   <div className="p-3.5 bg-gray-50 border border-gray-200/80 rounded-xl space-y-2 text-xs text-gray-700">
                     <div className="flex items-center gap-2 text-emerald-700 font-semibold">
                       <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Instant 1-Click Verification</span>
+                      <span>Discoverable by verified brand campaigns</span>
                     </div>
                     <div className="flex items-center gap-2 text-emerald-700 font-semibold">
                       <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>No bio changes or profile copying required</span>
+                      <span>No social passwords or Meta login required</span>
                     </div>
                     <div className="flex items-center gap-2 text-emerald-700 font-semibold">
                       <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Protected by official {challenge.platform === 'youtube' ? 'Google' : 'Meta'} OAuth 2.0</span>
+                      <span>Optional bio verification available anytime in Settings</span>
                     </div>
                   </div>
 

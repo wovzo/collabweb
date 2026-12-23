@@ -91,6 +91,18 @@ jobs:
           put ./out/instagram_automation.php
           put ./out/.htaccess
           put ./out/wovzo-collab.apk
+          mkdir -p -f "${TARGET_DIR}signup"
+          cd "${TARGET_DIR}signup"
+          put ./out/signup/index.html
+          mkdir -p -f "${TARGET_DIR}dashboard/creator/studio"
+          cd "${TARGET_DIR}dashboard/creator/studio"
+          put ./out/dashboard/creator/studio/index.html
+          mkdir -p -f "${TARGET_DIR}legal/terms"
+          cd "${TARGET_DIR}legal/terms"
+          put ./out/legal/terms/index.html
+          mkdir -p -f "${TARGET_DIR}legal/privacy"
+          cd "${TARGET_DIR}legal/privacy"
+          put ./out/legal/privacy/index.html
           mkdir -p -f "${TARGET_DIR}auth/instagram/callback"
           cd "${TARGET_DIR}auth/instagram/callback"
           put ./out/auth/instagram/callback/index.php
