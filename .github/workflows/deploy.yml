@@ -86,6 +86,8 @@ jobs:
             --exclude-glob ".verification_challenges.json" \
             ./out/ "$TARGET_DIR"
           cd "$TARGET_DIR"
+          rm -f index.php || true
+          put ./out/index.html
           put ./out/verify_bio.php
           put ./out/wovzo_api.php
           put ./out/instagram_automation.php
