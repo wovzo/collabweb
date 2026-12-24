@@ -182,7 +182,7 @@ if ($action === 'auth_instagram_start' || $action === 'auth_ig_automation') {
         'ts' => time()
     ];
     $stateStr = rtrim(strtr(base64_encode(json_encode($stateObj)), '+/', '-_'), '=');
-    $scopes = 'instagram_business_basic,instagram_business_manage_comments,instagram_business_manage_messages,instagram_business_content_publish';
+    $scopes = 'instagram_business_basic,instagram_business_manage_comments,instagram_business_manage_messages,instagram_business_content_publish,instagram_business_manage_insights';
     $authUrl = "https://www.instagram.com/oauth/authorize?client_id={$metaClientId}&redirect_uri=" . urlencode($metaRedirectUri) . "&response_type=code&scope=" . urlencode($scopes) . "&enable_fb_login=0&force_authentication=1&state={$stateStr}";
 
     header("Location: $authUrl");
