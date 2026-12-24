@@ -85,10 +85,15 @@ export default function CreatorStudioPage() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     let isReviewer = params.get("mode") === "review";
-    let resolvedHandle = params.get("handle") || "";
+    let resolvedHandle = (params.get("handle") || "").replace(/^@+/, "").toLowerCase();
     let resolvedEmail = "";
 
     try {
+      if (resolvedHandle) {
+        localStorage.setItem("wovzo_studio_handle", resolvedHandle);
+      } else {
+        resolvedHandle = (localStorage.getItem("wovzo_studio_handle") || "").replace(/^@+/, "").toLowerCase();
+      }
       const demo = JSON.parse(localStorage.getItem("wovzo_demo_user") || "{}");
       const em = (demo.email || "").toLowerCase().trim();
       if (em === "meta.reviewer@wovzo.com" || demo.is_reviewer === true) {

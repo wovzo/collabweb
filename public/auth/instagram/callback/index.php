@@ -220,9 +220,14 @@ if (!empty($cleanCode)) {
     }
 }
 
-// STRICT OWNERSHIP VERIFICATION: Must match expected handle
-if (empty($authenticatedUsername) || (!empty($expectedHandle) && $expectedHandle !== $authenticatedUsername)) {
-    $diagHtml = !empty($debugInfo) ? '<div style="margin-top:15px;padding:10px;background:#F1F5F9;border-radius:8px;font-size:11px;color:#475569;text-align:left;max-height:120px;overflow-y:auto;word-break:break-all;"><strong>Diagnostics:</strong><br>' . implode('<br>', array_map('htmlspecialchars', $debugInfo)) . '</div>' : '';
+// OWNERSHIP VERIFICATION:
+// - Signup verification enforces strict handle matching ($expectedHandle === $authenticatedUsername)
+// - Automation / Creator Studio OAuth connects whichever Instagram Professional account the user authorized
+if (empty($authenticatedUsername) || ($authMode !== 'automation' && !empty($expectedHandle) && $expectedHandle !== $authenticatedUsername)) {
+    $safeDebug = array_map(function($line) {
+        return preg_replace('/access_token=[^&\s"\']+/i', 'access_token=[REDACTED]', preg_replace('/"access_token"\s*:\s*"[^"]+"/i', '"access_token":"[REDACTED]"', (string)$line));
+    }, $debugInfo);
+    $diagHtml = !empty($safeDebug) ? '<div style="margin-top:15px;padding:10px;background:#F1F5F9;border-radius:8px;font-size:11px;color:#475569;text-align:left;max-height:120px;overflow-y:auto;word-break:break-all;"><strong>Diagnostics:</strong><br>' . implode('<br>', array_map('htmlspecialchars', $safeDebug)) . '</div>' : '';
     echo '<!DOCTYPE html><html><head><title>Ownership Verification Failed</title><style>body{font-family:sans-serif;text-align:center;padding:40px;background:#F8FAFC;} .card{background:white;padding:30px;border-radius:16px;max-width:440px;margin:auto;box-shadow:0 4px 16px rgba(0,0,0,0.06);}</style></head><body><div class="card"><h2 style="color:#EF4444;">Ownership Not Verified</h2><p style="color:#64748B;font-size:13px;line-height:1.5;margin:12px 0 20px;">' . (!empty($authenticatedUsername) ? 'You authenticated as <strong>@' . htmlspecialchars($authenticatedUsername) . '</strong>, which does not match <strong>@' . htmlspecialchars($expectedHandle) . '</strong>.' : 'The Meta account you logged into does not own or manage the Instagram account <strong>@' . htmlspecialchars($expectedHandle) . '</strong>.') . '</p><p style="color:#94A3B8;font-size:12px;margin-bottom:20px;">To protect creator identity, you must log in with the exact Meta/Instagram account for @' . htmlspecialchars($expectedHandle) . '.</p>' . $diagHtml . '<button onclick="window.close()" style="margin-top:15px;padding:10px 20px;background:#0095F6;color:white;border:none;border-radius:8px;font-weight:bold;cursor:pointer;">Close Window</button></div></body></html>';
     exit;
 }
@@ -361,9 +366,23 @@ if (!empty($accessToken)) {
 
     <?php if ($authMode === 'automation'): ?>
       <?php
+        $resolvedReturnUrl = $safeReturnUrl;
+        if ($resolvedReturnUrl !== '' && $authenticatedUsername !== '') {
+            $parsedRet = parse_url($resolvedReturnUrl);
+            $retQuery = [];
+            if (!empty($parsedRet['query'])) {
+                parse_str($parsedRet['query'], $retQuery);
+            }
+            $retQuery['handle'] = $authenticatedUsername;
+            $baseRet = (isset($parsedRet['scheme']) ? $parsedRet['scheme'] . '://' : '')
+                . ($parsedRet['host'] ?? '')
+                . (isset($parsedRet['port']) ? ':' . $parsedRet['port'] : '')
+                . ($parsedRet['path'] ?? '');
+            $resolvedReturnUrl = $baseRet . '?' . http_build_query($retQuery);
+        }
         $deepLinkUrl = 'wovzocollab://ig-connected?handle=' . urlencode($authenticatedUsername);
         $androidIntentUrl = 'intent://ig-connected?handle=' . urlencode($authenticatedUsername) . '#Intent;scheme=wovzocollab;package=com.wovzo.collab;end';
-        $primaryTarget = ($authSource === 'web' && !empty($safeReturnUrl)) ? $safeReturnUrl : $deepLinkUrl;
+        $primaryTarget = ($authSource === 'web' && !empty($resolvedReturnUrl)) ? $resolvedReturnUrl : $deepLinkUrl;
         $isAndroid = (stripos($_SERVER['HTTP_USER_AGENT'] ?? '', 'Android') !== false);
         $appHref = ($authSource !== 'web' && $isAndroid) ? $androidIntentUrl : $primaryTarget;
       ?>
@@ -372,7 +391,7 @@ if (!empty($accessToken)) {
           Your live Reels, Comment Replies, and Instant Auto-DM permissions are saved on Wovzo Studio.
         </p>
         <a id="returnToAppLink" href="<?= htmlspecialchars($appHref) ?>" class="btn" style="display:block;text-decoration:none;background:#10B981;font-size:14px;padding:13px;font-weight:bold;cursor:pointer;margin-bottom:10px;">
-          <?= ($authSource === 'web' && !empty($safeReturnUrl)) ? 'Return to Wovzo Studio &rarr;' : 'Open Wovzo App &rarr;' ?>
+          <?= ($authSource === 'web' && !empty($resolvedReturnUrl)) ? 'Return to Wovzo Studio &rarr;' : 'Open Wovzo App &rarr;' ?>
         </a>
         <button onclick="tryCloseTab()" class="btn" style="background:#E2E8F0;color:#1E293B;font-size:12.5px;padding:10px;font-weight:600;cursor:pointer;">
           Done (Close Browser Tab)
@@ -382,13 +401,13 @@ if (!empty($accessToken)) {
         function tryCloseTab() {
           try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ type: 'WOVZO_IG_AUTOMATION_CONNECTED', handle: <?= json_encode($authenticatedUsername) ?> }, '*'); } } catch (_) {}
           try { window.close(); } catch (_) {}
-          <?php if (!empty($safeReturnUrl)): ?>
-          window.location.replace(<?= json_encode($safeReturnUrl) ?>);
+          <?php if (!empty($resolvedReturnUrl)): ?>
+          window.location.replace(<?= json_encode($resolvedReturnUrl) ?>);
           <?php endif; ?>
         }
         (function autoReturn() {
           var src = <?= json_encode($authSource) ?>;
-          var returnUrl = <?= json_encode($safeReturnUrl) ?>;
+          var returnUrl = <?= json_encode($resolvedReturnUrl) ?>;
           var deepLink = <?= json_encode($appHref) ?>;
           try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ type: 'WOVZO_IG_AUTOMATION_CONNECTED', handle: <?= json_encode($authenticatedUsername) ?> }, '*'); } } catch (_) {}
           if (src === 'web') {
