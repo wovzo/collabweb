@@ -91,6 +91,9 @@ jobs:
           put ./out/verify_bio.php
           put ./out/wovzo_api.php
           put ./out/instagram_automation.php
+          put ./out/cross_post_api.php
+          put ./out/social_config.php
+          put ./out/data_deletion.php
           put ./out/.htaccess
           put ./out/wovzo-collab.apk
           mkdir -p -f "${TARGET_DIR}signup"
@@ -111,6 +114,12 @@ jobs:
           mkdir -p -f "${TARGET_DIR}auth/instagram/callback"
           cd "${TARGET_DIR}auth/instagram/callback"
           put ./out/auth/instagram/callback/index.php
+          mkdir -p -f "${TARGET_DIR}auth/facebook/callback"
+          cd "${TARGET_DIR}auth/facebook/callback"
+          put ./out/auth/facebook/callback/index.php
+          mkdir -p -f "${TARGET_DIR}auth/youtube/callback"
+          cd "${TARGET_DIR}auth/youtube/callback"
+          put ./out/auth/youtube/callback/index.php
           quit
           EOF
 

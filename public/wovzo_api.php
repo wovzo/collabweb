@@ -109,6 +109,28 @@ function seed_users() {
             'escrow_balance' => 25000,
             'created_at' => $now,
         ],
+        'meta.reviewer@wovzo.com' => [
+            'id' => 'meta-app-reviewer-id',
+            'email' => 'meta.reviewer@wovzo.com',
+            'password' => 'WovzoMetaReview!2026',
+            'name' => 'Meta App Reviewer',
+            'brand_name' => '',
+            'role' => 'influencer',
+            'bio' => 'Dedicated Creator Studio & Meta Graph API Review Account',
+            'niche' => 'Tech & Lifestyle',
+            'instagram' => '@wovzo_reviewer',
+            'youtube' => '',
+            'location' => 'Bengaluru, India',
+            'phone' => '',
+            'website' => 'https://wovzo.com/collab',
+            'avatar_url' => '',
+            'is_verified' => true,
+            'is_reviewer' => true,
+            'verified_handle' => 'wovzo_reviewer',
+            'verified_platform' => 'instagram',
+            'escrow_balance' => 0,
+            'created_at' => $now,
+        ],
     ];
 }
 
@@ -470,6 +492,11 @@ if ($action === 'login') {
     $requestedRole = norm_role($input['role'] ?? 'influencer');
 
     $users = read_store($USERS_FILE, 'seed_users');
+    if ($email === 'meta.reviewer@wovzo.com' && !isset($users[$email])) {
+        $seeded = seed_users();
+        $users[$email] = $seeded[$email];
+        write_store($USERS_FILE, $users);
+    }
     if (!isset($users[$email])) {
         http_response_code(404);
         echo json_encode(['success' => false, 'error' => 'No account found with this email. Please Sign Up first to create your account.']);
@@ -513,6 +540,11 @@ if ($action === 'update_password') {
         exit;
     }
     $users = read_store($USERS_FILE, 'seed_users');
+    if ($email === 'meta.reviewer@wovzo.com' && !isset($users[$email])) {
+        $seeded = seed_users();
+        $users[$email] = $seeded[$email];
+        write_store($USERS_FILE, $users);
+    }
     if (!isset($users[$email])) {
         http_response_code(404);
         echo json_encode(['success' => false, 'error' => 'Account not found.']);

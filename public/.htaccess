@@ -16,6 +16,8 @@ DirectoryIndex index.html
   RewriteRule ^auth/youtube/callback/index\.php$ - [L]
 
   # Route backend PHP APIs directly
+  RewriteRule ^data-deletion/?$ data_deletion.php [L,QSA]
+  RewriteRule ^data_deletion\.php$ - [L]
   RewriteRule ^verify_bio\.php$ - [L]
   RewriteRule ^wovzo_api\.php$ - [L]
   RewriteRule ^instagram_automation\.php$ - [L]
