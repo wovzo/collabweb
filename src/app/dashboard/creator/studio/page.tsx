@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   AlertCircle,
   Trash2,
+  Headphones,
+  BarChart3,
 } from "lucide-react";
 
 const UPCOMING_FEATURES = [
@@ -81,6 +83,19 @@ export default function CreatorStudioPage() {
   const [publishing, setPublishing] = useState(false);
   const [publishResult, setPublishResult] = useState<string>("");
 
+  // Human Agent Support Inbox state
+  const [supportThreads, setSupportThreads] = useState<any[]>([]);
+  const [selectedThread, setSelectedThread] = useState<any>(null);
+  const [humanReplyText, setHumanReplyText] = useState("");
+  const [sendingHumanReply, setSendingHumanReply] = useState(false);
+  const [syncingInbox, setSyncingInbox] = useState(false);
+
+  // Insights state (instagram_business_manage_insights)
+  const [insightsProfile, setInsightsProfile] = useState<any>(null);
+  const [insightsMetrics, setInsightsMetrics] = useState<any[]>([]);
+  const [loadingInsights, setLoadingInsights] = useState(false);
+  const [insightsNotice, setInsightsNotice] = useState<string>("");
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -118,11 +133,12 @@ export default function CreatorStudioPage() {
     if (!reviewMode) return;
     setLoading(true);
     try {
-      const [autoRes, connRes, reelsRes, logsRes] = await Promise.all([
+      const [autoRes, connRes, reelsRes, logsRes, inboxRes] = await Promise.all([
         fetch(`${API_AUTO}?action=get_automations&handle=${encodeURIComponent(cleanHandle)}`).then((r) => r.json()).catch(() => null),
         fetch(`${API_CP}?action=get_social_connections&handle=${encodeURIComponent(cleanHandle)}&user_email=${encodeURIComponent(userEmail)}`).then((r) => r.json()).catch(() => null),
         fetch(`${API_AUTO}?action=get_reels&handle=${encodeURIComponent(cleanHandle)}`).then((r) => r.json()).catch(() => null),
         fetch(`${API_AUTO}?action=get_logs&handle=${encodeURIComponent(cleanHandle)}`).then((r) => r.json()).catch(() => null),
+        fetch(`${API_AUTO}?action=get_support_inbox&handle=${encodeURIComponent(cleanHandle)}`).then((r) => r.json()).catch(() => null),
       ]);
 
       if (autoRes?.success) {
@@ -145,6 +161,12 @@ export default function CreatorStudioPage() {
       }
       if (logsRes?.success && Array.isArray(logsRes.logs)) {
         setLogs(logsRes.logs);
+      }
+      if (inboxRes?.success && Array.isArray(inboxRes.threads)) {
+        setSupportThreads(inboxRes.threads);
+        if (inboxRes.threads.length > 0 && !selectedThread) {
+          setSelectedThread(inboxRes.threads[0]);
+        }
       }
     } finally {
       setLoading(false);
@@ -256,6 +278,99 @@ export default function CreatorStudioPage() {
       setPublishResult(`Publish error: ${err?.message || "network error"}`);
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const handleSyncSupportInbox = async () => {
+    setSyncingInbox(true);
+    try {
+      const data = await fetch(`${API_AUTO}?action=get_support_inbox&sync=1&handle=${encodeURIComponent(cleanHandle)}`).then((r) => r.json());
+      if (data?.success && Array.isArray(data.threads)) {
+        setSupportThreads(data.threads);
+        if (data.threads.length > 0) {
+          setSelectedThread(data.threads[0]);
+        }
+        setStatusNotice(`Support Inbox synced (${data.threads.length} customer conversation(s)).`);
+      }
+    } catch (_) {
+      setStatusNotice("Could not sync Instagram Support Inbox.");
+    } finally {
+      setSyncingInbox(false);
+    }
+  };
+
+  const handleSendHumanReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedThread || !humanReplyText.trim()) return;
+    setSendingHumanReply(true);
+    setStatusNotice("");
+    try {
+      const res = await fetch(`${API_AUTO}?action=send_human_reply&handle=${encodeURIComponent(cleanHandle)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_human_reply",
+          handle: cleanHandle,
+          recipient_id: selectedThread.sender_id,
+          message: humanReplyText.trim(),
+          agent_name: "Wovzo Support Agent",
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.thread) {
+        setSelectedThread(data.thread);
+        setSupportThreads((prev) => prev.map((t) => (t.thread_key === data.thread.thread_key ? data.thread : t)));
+        setHumanReplyText("");
+        setStatusNotice(`Manual Human Agent reply delivered via ${data.used_tag}.`);
+      } else {
+        setStatusNotice(data.error || "Failed to send manual support reply.");
+      }
+    } catch (_) {
+      setStatusNotice("Network error while sending Human Agent reply.");
+    } finally {
+      setSendingHumanReply(false);
+    }
+  };
+
+  const handleToggleTicketStatus = async (thread: any) => {
+    const nextStatus = thread.status === "open" ? "resolved" : "open";
+    try {
+      const res = await fetch(`${API_AUTO}?action=update_ticket_status&handle=${encodeURIComponent(cleanHandle)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_ticket_status",
+          handle: cleanHandle,
+          thread_key: thread.thread_key,
+          status: nextStatus,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.thread) {
+        setSelectedThread(data.thread);
+        setSupportThreads((prev) => prev.map((t) => (t.thread_key === data.thread.thread_key ? data.thread : t)));
+      }
+    } catch (_) {}
+  };
+
+  const handleFetchInsights = async () => {
+    setLoadingInsights(true);
+    setInsightsNotice("");
+    try {
+      const data = await fetch(`${API_AUTO}?action=get_insights&handle=${encodeURIComponent(cleanHandle)}`).then((r) => r.json());
+      if (data.success) {
+        setInsightsProfile(data.profile || null);
+        setInsightsMetrics(Array.isArray(data.metrics) ? data.metrics : []);
+        if (data.insights_error) {
+          setInsightsNotice(data.insights_error);
+        }
+      } else {
+        setInsightsNotice(data.error || "Connect Instagram first to load Insights.");
+      }
+    } catch (_) {
+      setInsightsNotice("Could not fetch Instagram Insights.");
+    } finally {
+      setLoadingInsights(false);
     }
   };
 
@@ -556,6 +671,170 @@ export default function CreatorStudioPage() {
             </pre>
           )}
         </form>
+      </div>
+
+      {/* Human Agent Live Support DM Inbox + Account Insights */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Headphones className="w-4 h-4 text-[#A13B00]" />
+              <div>
+                <h3 className="text-sm font-extrabold text-gray-900">
+                  Live Support Inbox (Human Agent • 7-Day Window)
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  100% manual human customer support replies via <code className="bg-gray-100 px-1 rounded">tag: HUMAN_AGENT</code> — zero bot automation.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSyncSupportInbox}
+              disabled={syncingInbox}
+              className="px-3 py-1.5 rounded-lg bg-[#FFF1EC] text-[#A13B00] border border-[#E0C0B4] text-[11px] font-bold hover:bg-[#FFE9E2] cursor-pointer"
+            >
+              {syncingInbox ? "Syncing..." : "Sync DMs"}
+            </button>
+          </div>
+
+          {supportThreads.length === 0 ? (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-gray-600">
+              No customer support DMs received yet. Send a DM to connected Instagram account <strong>@{cleanHandle}</strong> and click <strong>Sync DMs</strong> to reply manually as a Human Support Agent.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {supportThreads.map((t) => (
+                  <button
+                    key={t.thread_key}
+                    type="button"
+                    onClick={() => setSelectedThread(t)}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      selectedThread?.thread_key === t.thread_key
+                        ? "bg-[#A13B00] text-white border-[#A13B00]"
+                        : "bg-slate-50 text-gray-700 border-gray-200"
+                    }`}
+                  >
+                    @{t.sender_name} ({t.status || "open"})
+                  </button>
+                ))}
+              </div>
+
+              {selectedThread && (
+                <div className="border border-gray-200 rounded-xl p-3 space-y-2.5 bg-slate-50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-gray-900">
+                      Ticket: @{selectedThread.sender_name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTicketStatus(selectedThread)}
+                      className="text-[11px] font-bold px-2 py-0.5 rounded bg-white border border-gray-300 text-gray-700 cursor-pointer"
+                    >
+                      {selectedThread.status === "open" ? "Mark Resolved" : "Reopen Ticket"}
+                    </button>
+                  </div>
+                  <div className="max-h-40 overflow-y-auto space-y-1.5">
+                    {(selectedThread.messages || []).map((m: any) => (
+                      <div
+                        key={m.id}
+                        className={`p-2 rounded-lg text-xs ${
+                          m.sender === "agent"
+                            ? "bg-orange-100 text-gray-900 ml-6"
+                            : "bg-white border border-gray-200 text-gray-800 mr-6"
+                        }`}
+                      >
+                        <div className="text-[10px] font-bold text-gray-500 mb-0.5">
+                          {m.sender === "agent" ? `Support Agent (${m.tag || "HUMAN_AGENT"})` : `@${selectedThread.sender_name}`}
+                        </div>
+                        <div>{m.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <form onSubmit={handleSendHumanReply} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={humanReplyText}
+                      onChange={(e) => setHumanReplyText(e.target.value)}
+                      placeholder="Type manual human support reply..."
+                      className="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-xs bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sendingHumanReply || !humanReplyText.trim()}
+                      className="px-3 py-1.5 rounded-lg bg-[#A13B00] hover:bg-[#8E3400] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      {sendingHumanReply ? "Sending..." : "Reply"}
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-[#006192]" />
+              <div>
+                <h3 className="text-sm font-extrabold text-gray-900">
+                  Account Insights (instagram_business_manage_insights)
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  Live Graph API reach, profile views, and creator engagement analytics.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleFetchInsights}
+              disabled={loadingInsights}
+              className="px-3 py-1.5 rounded-lg bg-[#E7F2FF] text-[#003350] border border-blue-200 text-[11px] font-bold hover:bg-blue-100 cursor-pointer"
+            >
+              {loadingInsights ? "Loading..." : "Fetch Insights"}
+            </button>
+          </div>
+
+          {insightsNotice && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11.5px] text-amber-900">
+              {insightsNotice}
+            </div>
+          )}
+
+          {insightsProfile && (
+            <div className="grid grid-cols-3 gap-2">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                <div className="text-sm font-black text-gray-900">{insightsProfile.followers_count ?? "—"}</div>
+                <div className="text-[10px] text-gray-500 uppercase font-bold">Followers</div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                <div className="text-sm font-black text-gray-900">{insightsProfile.media_count ?? "—"}</div>
+                <div className="text-[10px] text-gray-500 uppercase font-bold">Posts / Reels</div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                <div className="text-sm font-black text-gray-900">@{insightsProfile.username || cleanHandle}</div>
+                <div className="text-[10px] text-gray-500 uppercase font-bold">Account</div>
+              </div>
+            </div>
+          )}
+
+          {insightsMetrics.length > 0 ? (
+            <div className="grid grid-cols-2 gap-2">
+              {insightsMetrics.map((m) => (
+                <div key={m.name} className="p-3 rounded-xl bg-blue-50/60 border border-blue-200">
+                  <div className="text-base font-black text-[#003350]">{m.value}</div>
+                  <div className="text-[11px] font-semibold text-gray-600">{m.title}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-gray-600">
+              Click <strong>Fetch Insights</strong> after connecting Instagram to inspect real reach &amp; engagement metrics via Meta Graph API.
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Synced Reels & Activity Logs */}

@@ -29,6 +29,7 @@ $TOKENS_FILE       = $DATA_DIR . '/.ig_tokens.json';
 $CLICKS_FILE       = $DATA_DIR . '/.instagram_click_links.json';
 $QUEUE_FILE        = $DATA_DIR . '/.instagram_delayed_queue.json';
 $LEADS_FILE        = $DATA_DIR . '/.instagram_leads.json';
+$INBOX_FILE        = $DATA_DIR . '/.instagram_dm_inbox.json';
 
 function is_legacy_demo_record($item) {
     if (!is_array($item)) return false;
@@ -1006,18 +1007,69 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
             process_instagram_comment($rules, $logs, $tokenRec, $acctHandle, $igUserId, $mediaId, $commentId, $commentText, $commenter, 'meta_webhook_live', [], ['clicks' => $CLICKS_FILE, 'queue' => $QUEUE_FILE, 'leads' => $LEADS_FILE]);
         }
 
-        // Handle incoming DM replies (Follow Gate & Email Lead Capture)
+        // Handle incoming DM messages (Store in Human Agent Support Inbox + Follow Gate & Email Lead Capture)
         $messagingEvents = $entry['messaging'] ?? [];
         if (!empty($messagingEvents)) {
             $leadsStore = read_json($LEADS_FILE);
             $sessions = $leadsStore['sessions'] ?? [];
             $leadsList = $leadsStore['leads'] ?? [];
+            $inboxStore = read_json($INBOX_FILE);
+            $inboxChanged = false;
             foreach ($messagingEvents as $ev) {
                 if (!empty($ev['message']['is_echo'])) continue;
                 $senderId = (string)($ev['sender']['id'] ?? '');
                 $msgText = trim((string)($ev['message']['text'] ?? ''));
                 $qrPayload = (string)($ev['message']['quick_reply']['payload'] ?? $ev['postback']['payload'] ?? '');
-                if ($senderId === '' || empty($sessions[$senderId])) continue;
+                if ($senderId === '') continue;
+
+                // Record real customer DM inside Support Inbox for Human Agent manual replies
+                if ($msgText !== '' && $qrPayload !== 'WOVZO_FOLLOW_DONE') {
+                    $inboxTokenRec = get_ig_token_record($TOKENS_FILE, '', $entryIgId);
+                    $inboxHandle = strtolower((string)($inboxTokenRec['handle'] ?? ''));
+                    if ($inboxHandle !== '' && $senderId !== (string)($inboxTokenRec['ig_user_id'] ?? '') && $senderId !== $entryIgId) {
+                        $tKey = $inboxHandle . ':' . $senderId;
+                        if (empty($inboxStore[$tKey])) {
+                            $senderUsername = 'ig_user_' . substr($senderId, -4);
+                            if (!empty($inboxTokenRec['access_token'])) {
+                                $uInfo = ig_http_get("https://graph.instagram.com/v21.0/{$senderId}?fields=username,name&access_token=" . urlencode($inboxTokenRec['access_token']));
+                                if (!empty($uInfo['body']['username'])) {
+                                    $senderUsername = (string)$uInfo['body']['username'];
+                                } elseif (!empty($uInfo['body']['name'])) {
+                                    $senderUsername = (string)$uInfo['body']['name'];
+                                }
+                            }
+                            $inboxStore[$tKey] = [
+                                'thread_key'       => $tKey,
+                                'handle'           => $inboxHandle,
+                                'sender_id'        => $senderId,
+                                'sender_name'      => $senderUsername,
+                                'status'           => 'open',
+                                'last_message'     => $msgText,
+                                'last_customer_at' => date('c'),
+                                'updated_at'       => date('c'),
+                                'unread_count'     => 0,
+                                'messages'         => [],
+                            ];
+                        }
+                        $inboxStore[$tKey]['messages'][] = [
+                            'id'        => (string)($ev['message']['mid'] ?? ('dm_' . round(microtime(true) * 1000))),
+                            'sender'    => 'customer',
+                            'text'      => $msgText,
+                            'timestamp' => date('c'),
+                        ];
+                        if (count($inboxStore[$tKey]['messages']) > 50) {
+                            $inboxStore[$tKey]['messages'] = array_slice($inboxStore[$tKey]['messages'], -50);
+                        }
+                        $inboxStore[$tKey]['last_message'] = $msgText;
+                        $inboxStore[$tKey]['last_customer_at'] = date('c');
+                        $inboxStore[$tKey]['updated_at'] = date('c');
+                        $inboxStore[$tKey]['status'] = 'open';
+                        $inboxStore[$tKey]['unread_count'] = (int)($inboxStore[$tKey]['unread_count'] ?? 0) + 1;
+                        $inboxChanged = true;
+                    }
+                }
+
+                if (empty($sessions[$senderId])) continue;
 
                 $sess = $sessions[$senderId];
                 $sHandle = strtolower((string)($sess['handle'] ?? ''));
@@ -1173,6 +1225,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($body['object'] ?? '') === 'instag
             $leadsStore['sessions'] = $sessions;
             $leadsStore['leads'] = array_slice($leadsList, 0, 500);
             write_json($LEADS_FILE, $leadsStore);
+            if ($inboxChanged) {
+                write_json($INBOX_FILE, $inboxStore);
+            }
         }
     }
 
@@ -1970,6 +2025,272 @@ if ($action === 'publish_reel') {
         'success' => true,
         'message' => 'Reel published live to Instagram via Meta Graph API!',
         'reel'    => $publishedReel,
+    ]);
+    exit;
+}
+
+// ------------------------------------------------------------------
+// 10. HUMAN AGENT LIVE SUPPORT INBOX (7-Day Manual Support Window)
+// ------------------------------------------------------------------
+if ($action === 'get_support_inbox') {
+    $inboxStore = read_json($INBOX_FILE);
+    $doSync = isset($_GET['sync']) && $_GET['sync'] === '1';
+
+    if ($doSync && $igConnected && !empty($tokenRec['access_token']) && !empty($handle)) {
+        $accessToken = $tokenRec['access_token'];
+        $convResp = ig_http_get(
+            "https://graph.instagram.com/v21.0/me/conversations?" . http_build_query([
+                'fields' => 'id,updated_time,participants,messages.limit(10){id,message,from,created_time}',
+                'limit'  => 10,
+            ]),
+            ['Authorization: Bearer ' . $accessToken]
+        );
+        if ($convResp['code'] >= 200 && $convResp['code'] < 300 && !empty($convResp['body']['data'])) {
+            $myIgId = (string)($tokenRec['ig_user_id'] ?? '');
+            foreach ($convResp['body']['data'] as $conv) {
+                $peerId = '';
+                $peerName = 'Instagram Customer';
+                foreach (($conv['participants']['data'] ?? []) as $p) {
+                    $pid = (string)($p['id'] ?? '');
+                    $pname = strtolower((string)($p['username'] ?? ''));
+                    if ($pid !== '' && $pid !== $myIgId && $pname !== $handle) {
+                        $peerId = $pid;
+                        $peerName = (string)($p['username'] ?? ($p['name'] ?? 'Instagram User'));
+                        break;
+                    }
+                }
+                if ($peerId === '') continue;
+                $tKey = $handle . ':' . $peerId;
+                $msgs = [];
+                $rawMsgs = array_reverse($conv['messages']['data'] ?? []);
+                foreach ($rawMsgs as $m) {
+                    $fromUser = strtolower((string)($m['from']['username'] ?? ''));
+                    $fromId = (string)($m['from']['id'] ?? '');
+                    $isAgent = ($fromUser === $handle || ($myIgId !== '' && $fromId === $myIgId));
+                    $msgs[] = [
+                        'id'        => (string)($m['id'] ?? ''),
+                        'sender'    => $isAgent ? 'agent' : 'customer',
+                        'text'      => (string)($m['message'] ?? ''),
+                        'timestamp' => (string)($m['created_time'] ?? date('c')),
+                    ];
+                }
+                if (!empty($msgs)) {
+                    $lastMsg = end($msgs);
+                    $existing = $inboxStore[$tKey] ?? [];
+                    $inboxStore[$tKey] = [
+                        'thread_key'       => $tKey,
+                        'conversation_id'  => (string)($conv['id'] ?? ''),
+                        'handle'           => $handle,
+                        'sender_id'        => $peerId,
+                        'sender_name'      => $peerName,
+                        'status'           => $existing['status'] ?? 'open',
+                        'last_message'     => (string)($lastMsg['text'] ?? ''),
+                        'last_customer_at' => (string)($conv['updated_time'] ?? date('c')),
+                        'updated_at'       => (string)($conv['updated_time'] ?? date('c')),
+                        'unread_count'     => (int)($existing['unread_count'] ?? 0),
+                        'messages'         => $msgs,
+                    ];
+                }
+            }
+            write_json($INBOX_FILE, $inboxStore);
+        }
+    }
+
+    $threads = array_values(array_filter($inboxStore, function($t) use ($handle) {
+        if (!is_array($t)) return false;
+        if (empty($handle)) return false;
+        return strtolower((string)($t['handle'] ?? '')) === $handle;
+    }));
+    usort($threads, function($a, $b) {
+        return strcmp((string)($b['updated_at'] ?? ''), (string)($a['updated_at'] ?? ''));
+    });
+
+    echo json_encode([
+        'success'      => true,
+        'ig_connected' => $igConnected,
+        'threads'      => $threads,
+    ]);
+    exit;
+}
+
+if ($action === 'send_human_reply') {
+    $recipientId = trim((string)($body['recipient_id'] ?? ''));
+    $replyText   = trim((string)($body['message'] ?? ''));
+    $agentName   = trim((string)($body['agent_name'] ?? 'Wovzo Support Agent'));
+
+    if (!$igConnected || empty($tokenRec['access_token'])) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Connect your Instagram Professional account first to send Human Agent support replies.']);
+        exit;
+    }
+    if ($recipientId === '' || $replyText === '') {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Recipient ID and manual reply message are required.']);
+        exit;
+    }
+
+    $accessToken = $tokenRec['access_token'];
+    $payload = [
+        'recipient'      => ['id' => $recipientId],
+        'message'        => ['text' => $replyText],
+        'messaging_type' => 'MESSAGE_TAG',
+        'tag'            => 'HUMAN_AGENT',
+    ];
+    $sendResp = ig_http_post_json("https://graph.instagram.com/v21.0/me/messages", $payload, ['Authorization: Bearer ' . $accessToken]);
+    $usedTag = 'HUMAN_AGENT';
+
+    // Fallback inside standard 24h window if HUMAN_AGENT permission is still pending App Review
+    if ($sendResp['code'] < 200 || $sendResp['code'] >= 300) {
+        $stdResp = ig_http_post_json(
+            "https://graph.instagram.com/v21.0/me/messages",
+            ['recipient' => ['id' => $recipientId], 'message' => ['text' => $replyText]],
+            ['Authorization: Bearer ' . $accessToken]
+        );
+        if ($stdResp['code'] >= 200 && $stdResp['code'] < 300) {
+            $sendResp = $stdResp;
+            $usedTag = 'RESPONSE_24H';
+        }
+    }
+
+    if ($sendResp['code'] < 200 || $sendResp['code'] >= 300) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'error'   => $sendResp['body']['error']['message'] ?? 'Meta Graph API rejected the support reply.',
+            'details' => $sendResp['body'],
+        ]);
+        exit;
+    }
+
+    $inboxStore = read_json($INBOX_FILE);
+    $tKey = $handle . ':' . $recipientId;
+    if (empty($inboxStore[$tKey])) {
+        $inboxStore[$tKey] = [
+            'thread_key'       => $tKey,
+            'handle'           => $handle,
+            'sender_id'        => $recipientId,
+            'sender_name'      => 'ig_user_' . substr($recipientId, -4),
+            'status'           => 'open',
+            'last_message'     => $replyText,
+            'last_customer_at' => date('c'),
+            'updated_at'       => date('c'),
+            'unread_count'     => 0,
+            'messages'         => [],
+        ];
+    }
+    $inboxStore[$tKey]['messages'][] = [
+        'id'         => (string)($sendResp['body']['message_id'] ?? ('ag_' . round(microtime(true) * 1000))),
+        'sender'     => 'agent',
+        'agent_name' => $agentName,
+        'tag'        => $usedTag,
+        'text'       => $replyText,
+        'timestamp'  => date('c'),
+    ];
+    $inboxStore[$tKey]['last_message'] = $replyText;
+    $inboxStore[$tKey]['updated_at'] = date('c');
+    $inboxStore[$tKey]['unread_count'] = 0;
+    write_json($INBOX_FILE, $inboxStore);
+
+    $logs = read_json($LOGS_FILE);
+    array_unshift($logs, [
+        'id'                 => 'log_ha_' . round(microtime(true) * 1000),
+        'handle'             => $handle,
+        'media_id'           => '',
+        'comment_id'         => '',
+        'commenter_username' => (string)($inboxStore[$tKey]['sender_name'] ?? $recipientId),
+        'comment_text'       => 'Manual Human Support Reply',
+        'matched_keyword'    => $usedTag,
+        'rule_name'          => 'Human Agent Support Inbox',
+        'public_reply'       => '',
+        'dm_text'            => $replyText,
+        'reply_status'       => 'manual_agent',
+        'status'             => 'delivered',
+        'source'             => 'human_agent_inbox',
+        'created_at'         => date('c'),
+    ]);
+    if (count($logs) > 200) $logs = array_slice($logs, 0, 200);
+    write_json($LOGS_FILE, $logs);
+
+    echo json_encode([
+        'success'  => true,
+        'used_tag' => $usedTag,
+        'thread'   => $inboxStore[$tKey],
+    ]);
+    exit;
+}
+
+if ($action === 'update_ticket_status') {
+    $tKey = trim((string)($body['thread_key'] ?? ''));
+    $newStatus = strtolower(trim((string)($body['status'] ?? 'resolved'))) === 'open' ? 'open' : 'resolved';
+    $inboxStore = read_json($INBOX_FILE);
+    if ($tKey !== '' && isset($inboxStore[$tKey])) {
+        $inboxStore[$tKey]['status'] = $newStatus;
+        $inboxStore[$tKey]['unread_count'] = 0;
+        write_json($INBOX_FILE, $inboxStore);
+        echo json_encode(['success' => true, 'thread' => $inboxStore[$tKey]]);
+        exit;
+    }
+    http_response_code(404);
+    echo json_encode(['success' => false, 'error' => 'Support thread not found.']);
+    exit;
+}
+
+// ------------------------------------------------------------------
+// 11. REAL ACCOUNT INSIGHTS (instagram_business_manage_insights)
+// ------------------------------------------------------------------
+if ($action === 'get_insights') {
+    if (!$igConnected || empty($tokenRec['access_token'])) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Connect your Instagram Professional account first to load Insights.']);
+        exit;
+    }
+    $accessToken = $tokenRec['access_token'];
+    $meResp = ig_http_get(
+        "https://graph.instagram.com/v21.0/me?" . http_build_query([
+            'fields'       => 'id,user_id,username,name,followers_count,follows_count,media_count,profile_picture_url',
+            'access_token' => $accessToken,
+        ])
+    );
+    $igId = (string)($meResp['body']['user_id'] ?? ($meResp['body']['id'] ?? ($tokenRec['ig_user_id'] ?? 'me')));
+    $insResp = ig_http_get(
+        "https://graph.instagram.com/v21.0/{$igId}/insights?" . http_build_query([
+            'metric'       => 'reach,profile_views,accounts_engaged,total_interactions',
+            'metric_type'  => 'total_value',
+            'period'       => 'day',
+            'access_token' => $accessToken,
+        ])
+    );
+    // Fallback without metric_type if Graph version rejects total_value for one metric
+    if ($insResp['code'] < 200 || $insResp['code'] >= 300) {
+        $insResp = ig_http_get(
+            "https://graph.instagram.com/v21.0/{$igId}/insights?" . http_build_query([
+                'metric'       => 'reach,profile_views',
+                'period'       => 'day',
+                'access_token' => $accessToken,
+            ])
+        );
+    }
+
+    $metrics = [];
+    foreach (($insResp['body']['data'] ?? []) as $row) {
+        $name = (string)($row['name'] ?? '');
+        $val = $row['total_value']['value'] ?? ($row['values'][0]['value'] ?? 0);
+        if ($name !== '') {
+            $metrics[] = [
+                'name'  => $name,
+                'title' => (string)($row['title'] ?? ucwords(str_replace('_', ' ', $name))),
+                'value' => $val,
+            ];
+        }
+    }
+
+    echo json_encode([
+        'success'        => true,
+        'ig_user_id'     => $igId,
+        'profile'        => $meResp['body'] ?? [],
+        'insights_code'  => $insResp['code'],
+        'insights_error' => $insResp['body']['error']['message'] ?? null,
+        'metrics'        => $metrics,
     ]);
     exit;
 }
