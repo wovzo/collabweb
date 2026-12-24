@@ -73,8 +73,8 @@ jobs:
           lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<EOF
           set ftp:ssl-allow no
           set ftp:passive-mode true
-          set net:timeout 20
-          set net:max-retries 3
+          set net:timeout 30
+          set net:max-retries 5
           set cmd:fail-exit yes
           mkdir -p -f "$TARGET_DIR"
           mirror -R --ignore-time --parallel=2 --verbose \
@@ -84,9 +84,10 @@ jobs:
             --exclude-glob ".wovzo_*.json" \
             --exclude-glob ".instagram_*.json" \
             --exclude-glob ".verification_challenges.json" \
+            --exclude-glob "wovzo-collab.apk" \
             ./out/ "$TARGET_DIR"
           cd "$TARGET_DIR"
-          rm -f index.php || true
+          rm -f index.php
           put ./out/index.html
           put ./out/verify_bio.php
           put ./out/wovzo_api.php
