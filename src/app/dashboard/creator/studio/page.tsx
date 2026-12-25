@@ -18,6 +18,7 @@ import {
   Trash2,
   Headphones,
   BarChart3,
+  Upload,
 } from "lucide-react";
 
 const UPCOMING_FEATURES = [
@@ -79,8 +80,10 @@ export default function CreatorStudioPage() {
   );
   const [videoUrl, setVideoUrl] = useState("");
   const [publishIg, setPublishIg] = useState(true);
-  const [publishFb, setPublishFb] = useState(true);
+  const [publishFb, setPublishFb] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [publishResult, setPublishResult] = useState<string>("");
 
   // Human Agent Support Inbox state
@@ -245,6 +248,62 @@ export default function CreatorStudioPage() {
       method: "POST",
     }).catch(() => null);
     loadStudioState();
+  };
+
+  const handleLocalVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingVideo(true);
+    setUploadProgress(0);
+    setPublishResult("");
+    try {
+      const extMatch = file.name.toLowerCase().match(/\.(mp4|mov|webm)$/);
+      const ext = extMatch ? extMatch[1] : "mp4";
+      const uploadId = `web_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const chunkSize = 512 * 1024;
+      const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+
+      let uploadedUrl = "";
+      for (let i = 0; i < totalChunks; i++) {
+        const slice = file.slice(i * chunkSize, Math.min(file.size, (i + 1) * chunkSize));
+        const buf = await slice.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = "";
+        for (let b = 0; b < bytes.length; b++) {
+          binary += String.fromCharCode(bytes[b]);
+        }
+        const b64 = btoa(binary);
+        const res = await fetch(`${API_CP}?action=upload_video_chunk&handle=${encodeURIComponent(cleanHandle)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "upload_video_chunk",
+            upload_id: uploadId,
+            chunk_index: i,
+            total_chunks: totalChunks,
+            ext,
+            data: b64,
+          }),
+        });
+        const data = await res.json();
+        if (!data?.success) {
+          throw new Error(data?.error || "Chunk upload failed.");
+        }
+        setUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
+        if (data.completed && data.url) {
+          uploadedUrl = data.url;
+        }
+      }
+      if (uploadedUrl) {
+        setVideoUrl(uploadedUrl);
+        setStatusNotice(`Uploaded "${file.name}" ready for Instagram Reel publishing.`);
+      }
+    } catch (err: any) {
+      setPublishResult(`Video upload error: ${err?.message || "failed"}`);
+    } finally {
+      setUploadingVideo(false);
+    }
   };
 
   const handleCrossPublish = async (e: React.FormEvent) => {
@@ -644,9 +703,29 @@ export default function CreatorStudioPage() {
             type="url"
             value={videoUrl}
             onChange={(e) => setVideoUrl(e.target.value)}
-            placeholder="Public HTTPS .mp4 Video URL"
+            placeholder="Public HTTPS .mp4 Video URL (or upload below)"
             className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
           />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingVideo ? `Uploading ${uploadProgress}%...` : "Upload .mp4 Video"}</span>
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,.mp4,.mov"
+                onChange={handleLocalVideoUpload}
+                disabled={uploadingVideo}
+                className="hidden"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setVideoUrl("https://wovzo.com/collab/sample-reel.mp4")}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6A00] border border-orange-200 text-[11px] font-bold cursor-pointer"
+            >
+              <span>Use Sample Wovzo Reel (.mp4)</span>
+            </button>
+          </div>
           <div className="flex items-center gap-4 text-xs font-semibold text-gray-700">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" checked={publishIg} onChange={(e) => setPublishIg(e.target.checked)} />
