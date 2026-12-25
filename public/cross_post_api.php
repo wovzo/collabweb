@@ -453,7 +453,7 @@ function publish_to_instagram(array $igRec, string $videoUrl, string $caption, s
             break;
         }
         if ($lastSc === 'ERROR' || $lastSc === 'EXPIRED') {
-            return ['success' => false, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $lastSc)];
+            return ['success' => false, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $lastSc), 'details' => $statusRes['body']];
         }
     }
 
@@ -817,7 +817,7 @@ if ($action === 'poll_ig_publish') {
     $statusRes = cp_http_get("https://graph.instagram.com/v21.0/{$creationId}?fields=status_code,status&access_token=" . urlencode($tok));
     $sc = strtoupper((string)($statusRes['body']['status_code'] ?? ''));
     if ($sc === 'ERROR' || $sc === 'EXPIRED') {
-        echo json_encode(['success' => false, 'pending' => false, 'status_code' => $sc, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $sc)]);
+        echo json_encode(['success' => false, 'pending' => false, 'status_code' => $sc, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $sc), 'details' => $statusRes['body']]);
         exit;
     }
     if ($sc !== 'FINISHED' && $sc !== 'PUBLISHED') {

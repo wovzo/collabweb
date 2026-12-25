@@ -757,7 +757,7 @@ export default function CreatorStudioPage() {
             </label>
             <button
               type="button"
-              onClick={() => setVideoUrl("https://wovzo.com/collab/sample-reel.mp4")}
+              onClick={() => setVideoUrl("https://wovzo.com/collab/sample-reel.mp4?v=2")}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6A00] border border-orange-200 text-[11px] font-bold cursor-pointer"
             >
               <span>Use Sample Wovzo Reel (.mp4)</span>
