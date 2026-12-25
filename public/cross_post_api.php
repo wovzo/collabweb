@@ -389,6 +389,41 @@ function resolve_local_video_path(string $videoUrl, string $mediaDir): string {
     return '';
 }
 
+function ig_complete_publish(string $igUserId, string $tok, string $creationId, string $pinnedComment): array {
+    $pubRes = cp_http_post_form("https://graph.instagram.com/v21.0/{$igUserId}/media_publish", [
+        'creation_id'  => $creationId,
+        'access_token' => $tok,
+    ]);
+    if (($pubRes['code'] < 200 || $pubRes['code'] >= 300 || empty($pubRes['body']['id']))
+        && stripos((string)($pubRes['body']['error']['message'] ?? ''), 'not available') !== false) {
+        sleep(3);
+        $pubRes = cp_http_post_form("https://graph.instagram.com/v21.0/{$igUserId}/media_publish", [
+            'creation_id'  => $creationId,
+            'access_token' => $tok,
+        ]);
+    }
+    if ($pubRes['code'] < 200 || $pubRes['code'] >= 300 || empty($pubRes['body']['id'])) {
+        return ['success' => false, 'error' => $pubRes['body']['error']['message'] ?? 'Failed publishing Reel to Instagram.'];
+    }
+
+    $igMediaId = (string)$pubRes['body']['id'];
+    $infoRes   = cp_http_get("https://graph.instagram.com/v21.0/{$igMediaId}?fields=permalink&access_token=" . urlencode($tok));
+    $permalink = (string)($infoRes['body']['permalink'] ?? '');
+
+    if ($pinnedComment !== '') {
+        cp_http_post_form("https://graph.instagram.com/v21.0/{$igMediaId}/comments", [
+            'message'      => $pinnedComment,
+            'access_token' => $tok,
+        ]);
+    }
+
+    return [
+        'success'   => true,
+        'media_id'  => $igMediaId,
+        'permalink' => $permalink,
+    ];
+}
+
 function publish_to_instagram(array $igRec, string $videoUrl, string $caption, string $pinnedComment): array {
     if (empty($igRec['access_token']) || empty($igRec['ig_user_id'])) {
         return ['success' => false, 'error' => 'Instagram not connected. Connect Instagram in Creator Studio first.'];
@@ -408,43 +443,31 @@ function publish_to_instagram(array $igRec, string $videoUrl, string $caption, s
 
     $creationId = (string)$createRes['body']['id'];
     $ready = false;
-    for ($i = 0; $i < 8; $i++) {
+    $lastSc = '';
+    for ($i = 0; $i < 5; $i++) {
+        sleep(2);
         $statusRes = cp_http_get("https://graph.instagram.com/v21.0/{$creationId}?fields=status_code,status&access_token=" . urlencode($tok));
-        $sc = strtoupper((string)($statusRes['body']['status_code'] ?? ''));
-        if ($sc === 'FINISHED' || $sc === 'PUBLISHED') {
+        $lastSc = strtoupper((string)($statusRes['body']['status_code'] ?? ''));
+        if ($lastSc === 'FINISHED' || $lastSc === 'PUBLISHED') {
             $ready = true;
             break;
         }
-        if ($sc === 'ERROR' || $sc === 'EXPIRED') {
-            return ['success' => false, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $sc)];
+        if ($lastSc === 'ERROR' || $lastSc === 'EXPIRED') {
+            return ['success' => false, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $lastSc)];
         }
-        sleep(2);
     }
 
-    $pubRes = cp_http_post_form("https://graph.instagram.com/v21.0/{$igUserId}/media_publish", [
-        'creation_id'  => $creationId,
-        'access_token' => $tok,
-    ]);
-    if ($pubRes['code'] < 200 || $pubRes['code'] >= 300 || empty($pubRes['body']['id'])) {
-        return ['success' => false, 'error' => $pubRes['body']['error']['message'] ?? ($ready ? 'Failed publishing Reel to Instagram.' : 'Instagram video still processing; retry shortly.')];
+    if (!$ready) {
+        return [
+            'success'     => false,
+            'pending'     => true,
+            'creation_id' => $creationId,
+            'status_code' => $lastSc ?: 'IN_PROGRESS',
+            'error'       => 'Instagram is still processing video (' . ($lastSc ?: 'IN_PROGRESS') . '). Continuing...',
+        ];
     }
 
-    $igMediaId = (string)$pubRes['body']['id'];
-    $infoRes   = cp_http_get("https://graph.instagram.com/v21.0/{$igMediaId}?fields=permalink&access_token=" . urlencode($tok));
-    $permalink = (string)($infoRes['body']['permalink'] ?? '');
-
-    if ($pinnedComment !== '') {
-        cp_http_post_form("https://graph.instagram.com/v21.0/{$igMediaId}/comments", [
-            'message'      => $pinnedComment,
-            'access_token' => $tok,
-        ]);
-    }
-
-    return [
-        'success'   => true,
-        'media_id'  => $igMediaId,
-        'permalink' => $permalink,
-    ];
+    return ig_complete_publish($igUserId, $tok, $creationId, $pinnedComment);
 }
 
 function publish_to_facebook_page(?array $fbRec, string $videoUrl, string $localPath, string $title, string $caption, string $postType): array {
@@ -771,6 +794,38 @@ if ($action === 'cross_publish') {
         'post'    => $entry,
         'results' => $results,
     ]);
+    exit;
+}
+
+if ($action === 'poll_ig_publish') {
+    $creationId    = trim((string)($body['creation_id'] ?? ($_GET['creation_id'] ?? '')));
+    $pinnedComment = trim((string)($body['ig_pinned_comment'] ?? ''));
+    if ($creationId === '') {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Missing creation_id']);
+        exit;
+    }
+    $igTokens = cp_read_json($IG_TOKENS_FILE);
+    $igRec    = ($handle !== '' && !empty($igTokens[$handle])) ? $igTokens[$handle] : [];
+    if (empty($igRec['access_token']) || empty($igRec['ig_user_id'])) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Instagram not connected.']);
+        exit;
+    }
+    $igUserId = (string)$igRec['ig_user_id'];
+    $tok      = (string)$igRec['access_token'];
+    $statusRes = cp_http_get("https://graph.instagram.com/v21.0/{$creationId}?fields=status_code,status&access_token=" . urlencode($tok));
+    $sc = strtoupper((string)($statusRes['body']['status_code'] ?? ''));
+    if ($sc === 'ERROR' || $sc === 'EXPIRED') {
+        echo json_encode(['success' => false, 'pending' => false, 'status_code' => $sc, 'error' => 'Instagram video processing failed: ' . ($statusRes['body']['status'] ?? $sc)]);
+        exit;
+    }
+    if ($sc !== 'FINISHED' && $sc !== 'PUBLISHED') {
+        echo json_encode(['success' => false, 'pending' => true, 'status_code' => $sc ?: 'IN_PROGRESS', 'details' => $statusRes['body']]);
+        exit;
+    }
+    $res = ig_complete_publish($igUserId, $tok, $creationId, $pinnedComment);
+    echo json_encode($res);
     exit;
 }
 

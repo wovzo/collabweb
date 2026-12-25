@@ -332,7 +332,44 @@ export default function CreatorStudioPage() {
         }),
       });
       const data = await res.json();
-      setPublishResult(JSON.stringify(data.results || data, null, 2));
+      const igRes = data?.results?.instagram;
+      if (igRes?.pending && igRes?.creation_id) {
+        setPublishResult(`Instagram container ${igRes.creation_id} processing (${igRes.status_code || "IN_PROGRESS"})... waiting for FINISHED`);
+        let finalIg = igRes;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          await new Promise((r) => setTimeout(r, 3000));
+          const pollRes = await fetch(
+            `${API_CP}?action=poll_ig_publish&handle=${encodeURIComponent(cleanHandle)}&user_email=${encodeURIComponent(userEmail)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "poll_ig_publish",
+                handle: cleanHandle,
+                creation_id: igRes.creation_id,
+              }),
+            }
+          ).then((r) => r.json()).catch(() => null);
+          if (!pollRes) continue;
+          if (!pollRes.pending) {
+            finalIg = pollRes;
+            break;
+          }
+          setPublishResult(`Instagram processing (${pollRes.status_code || "IN_PROGRESS"})... attempt ${attempt + 1}/20`);
+        }
+        const merged = { ...(data.results || {}), instagram: finalIg };
+        setPublishResult(JSON.stringify(merged, null, 2));
+        if (finalIg?.success) {
+          setStatusNotice("Reel published live on Instagram!");
+          loadStudioState();
+        }
+      } else {
+        setPublishResult(JSON.stringify(data.results || data, null, 2));
+        if (igRes?.success) {
+          setStatusNotice("Reel published live on Instagram!");
+          loadStudioState();
+        }
+      }
     } catch (err: any) {
       setPublishResult(`Publish error: ${err?.message || "network error"}`);
     } finally {
