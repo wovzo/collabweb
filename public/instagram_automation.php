@@ -2295,6 +2295,29 @@ if ($action === 'get_insights') {
     exit;
 }
 
+if ($action === 'check_publish_limit') {
+    if (!$igConnected || empty($tokenRec['access_token'])) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Connect your Instagram Professional account first.']);
+        exit;
+    }
+    $accessToken = $tokenRec['access_token'];
+    $igId = (string)($tokenRec['ig_user_id'] ?? 'me');
+    $limResp = ig_http_get(
+        "https://graph.instagram.com/v21.0/{$igId}/content_publishing_limit?" . http_build_query([
+            'fields'       => 'quota_usage,config',
+            'access_token' => $accessToken,
+        ])
+    );
+    echo json_encode([
+        'success'    => ($limResp['code'] >= 200 && $limResp['code'] < 300),
+        'ig_user_id' => $igId,
+        'http_code'  => $limResp['code'],
+        'response'   => $limResp['body'],
+    ]);
+    exit;
+}
+
 echo json_encode([
     'service'      => 'Wovzo Instagram Real Meta Graph API Engine',
     'status'       => 'online',
