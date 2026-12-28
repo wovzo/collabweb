@@ -1,11 +1,31 @@
 DirectoryIndex index.html
+Options -Indexes
+
+# Fallback protection for dot-files when mod_rewrite is unavailable
+<FilesMatch "^\.">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Baseline HTTP security headers (safe for Meta OAuth & static export)
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+</IfModule>
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /collab/
 
-  # Protect internal JSON data files from direct public browser access
-  RewriteRule (^|/)\..*\.json$ - [F,L]
+  # Protect all internal dot-files and dot-directories (except /.well-known/)
+  RewriteRule (^|/)\.(?!well-known/) - [F,L]
 
   # Route Meta / Google OAuth callbacks explicitly to PHP handlers
   RewriteRule ^auth/instagram/callback/?$ auth/instagram/callback/index.php [L,QSA]
